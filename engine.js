@@ -1,110 +1,160 @@
 (() => {
-  const MAX_STACK = 4;
+  const ROWS = 10, COLS = 5, MAX_STACK = 4, DEPLOY_ROW = 6;
   const state = {
-    wave: 1, hp: 100, shield: 0, ap: 3, maxAp: 3,
-    board: Array.from({ length: 4 }, () => Array.from({ length: 5 }, () => ({ stack: [], enemy: null }))),
-    hand: [], selIdx: null, busy: false, over: false
+    wave: 1, hp: 100, shield: 0, ap: 5, apPerWave: 3,
+    board: Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => ({ stack: [], enemy: null }))),
+    sel: null, busy: false, over: false
   };
+
   const $ = id => document.getElementById(id);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const log = txt => { $('logBar').textContent = txt; };
-  const rollChip = () => ({ ...window.CHIP_POOL[Math.floor(Math.random() * window.CHIP_POOL.length)], uid: Math.random().toString(36).slice(2, 8) });
-
-  function drawChips(n) {
-    for (let i = 0; i < n; i++) if (state.hand.length < 7) state.hand.push(rollChip());
-  }
 
   function spawnEnemies() {
     const count = Math.min(4, 1 + Math.floor((state.wave + 1) / 2));
     const cols = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, count);
-    const baseHp = 35 + state.wave * 18;
-    cols.forEach(x => { if (!state.board[0][x].enemy) state.board[0][x].enemy = { hp: baseHp, maxHp: baseHp, poison: 0, frozen: 0 }; });
+    const baseHp = 40 + state.wave * 22;
+    cols.forEach(c => {
+      if (!state.board[0][c].enemy) state.board[0][c].enemy = { hp: baseHp, maxHp: baseHp, poison: 0, frozen: 0 };
+    });
   }
 
-  function inspectStack(r, c) {
+  function updateInspector(r, c) {
+    const scrap = $('scrapBtn');
+    scrap.style.display = 'none';
     const cell = state.board[r][c];
     if (cell.enemy) {
       const e = cell.enemy;
-      $('stackBar').innerHTML = `👾 <b>Quái (Hàng ${r + 1}, Cột ${c + 1})</b>: ${e.hp}/${e.maxHp} HP${e.poison ? ` • 🧪Độc ${e.poison}` : ''}${e.frozen ? ` • ❄️Đóng băng` : ''}`;
+      $('stackTxt').innerHTML = `👾 <b>Quái (H${r + 1}-C${c + 1})</b>: ${e.hp}/${e.maxHp} HP${e.poison ? ` • 🧪${e.poison}` : ''}`;
       return;
     }
     const info = window.evalChipStack(cell.stack);
     if (!info) {
-      $('stackBar').textContent = r === 0 ? '⚠️ Hàng xâm nhập phía trên — không thể đặt Chip trực tiếp.' : `⬜ Ô trống (Hàng ${r}, Cột ${c + 1}) — chạm Chip ở dưới để đặt.`;
+      $('stackTxt').textContent = r === DEPLOY_ROW
+        ? `🎯 Hàng Đặt (Cột ${c + 1}) — đưa chồng chip từ kho 3×5 lên đây để khai hỏa!`
+        : (r > DEPLOY_ROW ? `⬜ Ô trống trong kho 3×5.` : `🛣️ Tuyến tiến công của quái (Hàng ${r + 1}).`);
       return;
     }
-    const chain = info.stack.map(x => `${x.icon}${x.name}`).join(' ➔ ');
+    const chain = info.stack.map(x => `<span style="color:${x.rarity.color}">${x.icon}${x.name}</span>`).join('➔');
     const syn = info.branch ? `<b style="color:#fde047">[${info.branch.name}]</b> ` : '';
-    $('stackBar').innerHTML = `${syn}<span>${chain}</span> &nbsp;|&nbsp; 💥${info.dmg}×${info.repeat}`;
+    $('stackTxt').innerHTML = `${syn}${chain} | 💥${info.dmg}×${info.repeat}`;
+    if (state.sel && state.sel.r === r && state.sel.c === c) scrap.style.display = 'inline-block';
   }
 
   function render() {
-    $('turnLbl').textContent = `VÒNG ${state.wave}`;
+    $('turnLbl').textContent = `ĐỢT ${state.wave}`;
     $('hpLbl').textContent = `❤️ ${state.hp}`;
     $('shLbl').textContent = `🛡️ ${state.shield}`;
-    $('apLbl').textContent = `⚡ ${state.ap}/${state.maxAp}`;
+    $('apLbl').textContent = `⚡ ${state.ap}`;
     $('endBtn').disabled = state.busy || state.over;
+    $('summonBtn').disabled = state.busy || state.over || state.ap < 1;
 
     const bEl = $('board');
     bEl.innerHTML = '';
-    const selChip = state.selIdx !== null ? state.hand[state.selIdx] : null;
-
-    for (let r = 0; r < 4; r++) {
-      for (let c = 0; c < 5; c++) {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
         const cell = state.board[r][c];
         const div = document.createElement('div');
-        div.className = 'cell' + (r === 0 ? ' spawn-row' : '');
-        if (cell.stack.length > 1) div.classList.add('stacked');
-        if (r >= 1 && !cell.enemy && selChip && cell.stack.length < MAX_STACK && state.ap >= selChip.cost) div.classList.add('targetable');
+        let cls = 'cell ';
+        if (r === 0) cls += 'spawn-row';
+        else if (r < DEPLOY_ROW) cls += 'lane-row';
+        else if (r === DEPLOY_ROW) cls += 'deploy-row';
+        else cls += 'bench-row';
+
+        if (state.sel && state.sel.r === r && state.sel.c === c) cls += ' sel-cell';
+        const info = window.evalChipStack(cell.stack);
+        if (info?.branch) cls += ' syn-cell';
+        div.className = cls;
 
         if (cell.enemy) {
           const e = cell.enemy;
-          div.innerHTML = `<div class="enemy ${e.frozen ? 'frozen' : ''}"><div style="font-size:18px">${e.frozen ? '🧊' : '👾'}</div><div class="e-hp">${e.hp}HP</div><div class="e-st">${e.poison ? `🧪${e.poison}` : ''}</div></div>`;
+          div.innerHTML = `<div class="enemy ${e.frozen ? 'frozen' : ''}">
+            <div style="font-size:13px">${e.frozen ? '🧊' : '👾'}</div>
+            <div class="e-hp">${e.hp}</div>
+            ${e.poison ? `<div class="e-psn">🧪${e.poison}</div>` : ''}
+          </div>`;
         } else if (cell.stack.length) {
           const top = cell.stack[cell.stack.length - 1];
-          const info = window.evalChipStack(cell.stack);
-          div.innerHTML = `<span class="stack-cnt">×${cell.stack.length}</span><div class="c-ico">${top.icon}</div><div class="c-nm">${top.name}</div>${info.branch ? `<div class="syn-tag">${info.branch.name}</div>` : ''}`;
+          div.innerHTML = `<div class="r-bar" style="background:${top.rarity.color}"></div>
+            <span class="stk-cnt">×${cell.stack.length}</span>
+            <div class="c-ico">${top.icon}</div>
+            <div class="c-nm" style="color:${top.rarity.color}">${top.name}</div>
+            ${info.branch ? `<div class="syn-dot">${info.branch.name}</div>` : ''}`;
         } else if (r === 0) {
-          div.innerHTML = `<span style="font-size:10px;color:#64748b">Cửa ${c + 1}</span>`;
+          div.innerHTML = `<span style="font-size:8px;color:#881337">SPAWN</span>`;
+        } else if (r === DEPLOY_ROW) {
+          div.innerHTML = `<span style="font-size:8px;color:#0369a1">ĐẶT C${c + 1}</span>`;
         }
         div.onclick = () => onCellTap(r, c);
         bEl.appendChild(div);
       }
     }
-
-    const hEl = $('hand');
-    hEl.innerHTML = '';
-    state.hand.forEach((ch, idx) => {
-      const card = document.createElement('div');
-      card.className = 'h-chip' + (state.selIdx === idx ? ' sel' : '');
-      card.innerHTML = `<div class="h-top"><span>${ch.icon} ${ch.name}</span><span>⚡${ch.cost}</span></div><div class="h-desc">${ch.desc}</div>`;
-      card.onclick = () => { if (!state.busy && !state.over) { state.selIdx = state.selIdx === idx ? null : idx; render(); } };
-      hEl.appendChild(card);
-    });
   }
 
   function onCellTap(r, c) {
     if (state.busy || state.over) return;
-    const cell = state.board[r][c];
-    if (state.selIdx === null || r === 0 || cell.enemy) { inspectStack(r, c); return; }
-    const ch = state.hand[state.selIdx];
-    if (!ch || cell.stack.length >= MAX_STACK) { log('⚠️ Ô này đã đạt tối đa 4 Chip!'); return; }
-    if (state.ap < ch.cost) { log('⚠️ Không đủ năng lượng ⚡!'); return; }
-    state.ap -= ch.cost;
-    state.hand.splice(state.selIdx, 1);
-    state.selIdx = null;
-    cell.stack.push(ch);
-    const info = window.evalChipStack(cell.stack);
-    log(info.branch ? `🌟 HỢP THÀNH NHÁNH: ${info.branch.name}!` : `📌 Đã xếp [${ch.name}] (Tầng ${cell.stack.length}/4)`);
-    inspectStack(r, c);
+    if (r < DEPLOY_ROW) { state.sel = null; updateInspector(r, c); render(); return; }
+
+    const target = state.board[r][c];
+    if (!state.sel) {
+      if (target.stack.length) state.sel = { r, c };
+      updateInspector(r, c);
+      render();
+      return;
+    }
+
+    const src = state.board[state.sel.r][state.sel.c];
+    if (state.sel.r === r && state.sel.c === c) {
+      state.sel = null;
+      updateInspector(r, c);
+      render();
+      return;
+    }
+
+    if (!target.stack.length) {
+      target.stack = src.stack;
+      src.stack = [];
+      log(`📦 Đã chuyển chồng chip tới Hàng ${r + 1}, Cột ${c + 1}`);
+    } else if (src.stack.length + target.stack.length <= MAX_STACK) {
+      target.stack.push(...src.stack);
+      src.stack = [];
+      const info = window.evalChipStack(target.stack);
+      log(info.branch ? `🌟 HỢP THÀNH NHÁNH: ${info.branch.name}!` : `🔗 Đã xếp chồng lên ${target.stack.length}/4 tầng!`);
+    } else {
+      const tmp = target.stack;
+      target.stack = src.stack;
+      src.stack = tmp;
+      log('🔄 Đã hoán đổi vị trí 2 chồng chip!');
+    }
+    state.sel = null;
+    updateInspector(r, c);
     render();
   }
 
-  function hitColumn(col, rStart, info) {
-    for (let r = rStart - 1; r >= 0; r--) {
+  function summonChip() {
+    if (state.busy || state.over || state.ap < 1) return;
+    const empties = [];
+    for (let r = DEPLOY_ROW + 1; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) if (!state.board[r][c].stack.length) empties.push({ r, c });
+    }
+    if (!empties.length) { log('⚠️ Kho 3×5 đã đầy! Hãy xếp chồng hoặc rã bớt chip.'); return; }
+
+    state.ap -= 1;
+    const slot = empties[Math.floor(Math.random() * empties.length)];
+    const chip = window.rollRandomChip();
+    state.board[slot.r][slot.c].stack.push(chip);
+    log(`🎲 Tạo được [${chip.name} • ${chip.rarity.name}]!`);
+    state.sel = { r: slot.r, c: slot.c };
+    updateInspector(slot.r, slot.c);
+    render();
+  }
+
+  function hitColumn(col, info) {
+    for (let r = DEPLOY_ROW - 1; r >= 0; r--) {
       const e = state.board[r][col].enemy;
       if (!e) continue;
-      if (info.dmg > 0) e.hp -= info.dmg;
+      let total = info.dmg + (info.pctHp > 0 ? Math.round(e.maxHp * info.pctHp) : 0);
+      if (total > 0) e.hp -= total;
       if (info.poison > 0) e.poison += info.poison;
       if (info.freeze) e.frozen = 1;
       if (e.hp <= 0) state.board[r][col].enemy = null;
@@ -114,49 +164,79 @@
 
   async function endTurn() {
     if (state.busy || state.over) return;
-    state.busy = true; state.selIdx = null; render();
-    for (let r = 1; r <= 3; r++) {
-      for (let c = 0; c < 5; c++) {
-        const cell = state.board[r][c];
-        if (!cell.stack.length) continue;
-        const info = window.evalChipStack(cell.stack);
-        if (info.shield > 0) state.shield += info.shield;
-        $('board').children[r * 5 + c]?.classList.add('fire-fx');
-        for (let rep = 0; rep < info.repeat; rep++) {
-          const cols = info.spread ? [c - 1, c, c + 1].filter(x => x >= 0 && x < 5) : [c];
-          cols.forEach(tc => hitColumn(tc, r, info));
-        }
-        render();
-        await sleep(140);
+    state.busy = true; state.sel = null; $('scrapBtn').style.display = 'none'; render();
+
+    // 1. Chỉ kích hoạt 5 ô ở Hàng Đặt (Hàng 7 - index 6)
+    for (let c = 0; c < COLS; c++) {
+      const cell = state.board[DEPLOY_ROW][c];
+      if (!cell.stack.length) continue;
+      const info = window.evalChipStack(cell.stack);
+      if (info.shield > 0) state.shield += info.shield;
+      $('board').children[DEPLOY_ROW * COLS + c]?.classList.add('fire-fx');
+      for (let rep = 0; rep < info.repeat; rep++) {
+        const cols = info.spread ? [c - 1, c, c + 1].filter(x => x >= 0 && x < COLS) : [c];
+        cols.forEach(tc => hitColumn(tc, info));
       }
+      render();
+      await sleep(130);
     }
-    for (let r = 3; r >= 0; r--) {
-      for (let c = 0; c < 5; c++) {
+
+    // 2. Độc & Quái tiến quân từ Hàng 6 ngược lên Hàng 1
+    for (let r = DEPLOY_ROW - 1; r >= 0; r--) {
+      for (let c = 0; c < COLS; c++) {
         const e = state.board[r][c].enemy;
         if (!e) continue;
         if (e.poison > 0) { e.hp -= e.poison; if (e.hp <= 0) { state.board[r][c].enemy = null; continue; } }
         if (e.frozen > 0) { e.frozen = 0; continue; }
+
         const nr = r + 1;
-        if (nr > 3) {
-          const dmg = 20, abs = Math.min(state.shield, dmg);
-          state.shield -= abs; state.hp = Math.max(0, state.hp - (dmg - abs));
-          state.board[r][c].enemy = null;
-          log(`💥 Quái lọt qua tuyến phòng thủ (-${dmg} ST)!`);
-        } else {
-          const nextCell = state.board[nr][c];
-          if (nextCell.stack.length > 0) {
-            const broken = nextCell.stack.pop();
-            log(`🧱 Quái húc vỡ [${broken.name}] nhưng bị chặn lại!`);
-          } else if (!nextCell.enemy) {
-            nextCell.enemy = e; state.board[r][c].enemy = null;
+        if (nr === DEPLOY_ROW) {
+          const depCell = state.board[DEPLOY_ROW][c];
+          if (depCell.stack.length > 0) {
+            const broken = depCell.stack.pop();
+            log(`🧱 Quái húc vỡ 1 tầng [${broken.name}] ở Hàng Đặt!`);
+          } else {
+            const dmg = 20, abs = Math.min(state.shield, dmg);
+            state.shield -= abs; state.hp = Math.max(0, state.hp - (dmg - abs));
+            state.board[r][c].enemy = null;
+            log(`💥 Quái tràn qua Hàng Đặt (-${dmg} ST Thành Trì)!`);
           }
+        } else if (!state.board[nr][c].enemy) {
+          state.board[nr][c].enemy = e;
+          state.board[r][c].enemy = null;
         }
       }
     }
-    if (state.hp <= 0) { state.over = true; log(`💀 THẤT BẠI Ở VÒNG ${state.wave}! Tải lại trang để chơi lại.`); render(); return; }
-    state.wave++; state.ap = state.maxAp; spawnEnemies(); drawChips(2); state.busy = false; render();
+
+    if (state.hp <= 0) {
+      state.over = true;
+      log(`💀 THẤT BẠI Ở ĐỢT ${state.wave}! Tải lại trang để chơi lại.`);
+      render();
+      return;
+    }
+
+    state.wave++;
+    state.ap += state.apPerWave;
+    spawnEnemies();
+    state.busy = false;
+    log(`🌊 Đợt ${state.wave}: +${state.apPerWave}⚡ năng lượng!`);
+    render();
   }
 
+  $('scrapBtn').onclick = () => {
+    if (!state.sel) return;
+    const cell = state.board[state.sel.r][state.sel.c];
+    if (!cell.stack.length) return;
+    const rm = cell.stack.pop();
+    state.ap += 1;
+    log(`♻️ Đã rã [${rm.name}], nhận lại +1⚡!`);
+    if (!cell.stack.length) state.sel = null;
+    updateInspector(state.sel ? state.sel.r : DEPLOY_ROW, state.sel ? state.sel.c : 0);
+    render();
+  };
+
+  $('summonBtn').onclick = summonChip;
   $('endBtn').onclick = endTurn;
-  spawnEnemies(); drawChips(4); render();
+  spawnEnemies();
+  render();
 })();

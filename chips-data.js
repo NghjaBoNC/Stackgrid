@@ -1,31 +1,65 @@
+window.RARITIES = [
+  { id: 'COMMON',    name: 'Thường',     color: '#94a3b8', weight: 45, mult: 1.0 },
+  { id: 'RARE',      name: 'Hiếm',       color: '#38bdf8', weight: 30, mult: 1.35 },
+  { id: 'EPIC',      name: 'Sử Thi',     color: '#c084fc', weight: 15, mult: 1.8 },
+  { id: 'LEGENDARY', name: 'Huyền Thoại',color: '#fbbf24', weight: 7,  mult: 2.4 },
+  { id: 'SPECIAL',   name: 'Đặc Biệt',   color: '#f43f5e', weight: 3,  mult: 3.2 }
+];
+
+// minR / maxR theo index của RARITIES (0:Common -> 4:Special)
 window.CHIP_POOL = [
-  { id: 'pulse', name: 'Đạn Xung', icon: '🔹', role: 'ATK', cost: 1, dmg: 25, desc: 'Bắn thẳng cột 25 ST' },
-  { id: 'pierce', name: 'Tia Xuyên', icon: '⚡', role: 'ATK', cost: 1, dmg: 18, pierce: true, desc: 'Xuyên toàn bộ quái trên cột' },
-  { id: 'spread', name: 'Pháo Chùm', icon: '🔱', role: 'ATK', cost: 2, dmg: 20, spread: true, desc: 'Bắn lan 3 cột (trái-giữa-phải)' },
-  { id: 'amp', name: 'Khuếch Đại', icon: '🔺', role: 'MOD', cost: 1, mult: 1.6, desc: 'Nhân ×1.6 ST cho chip trong chồng' },
-  { id: 'echo', name: 'Mạch Lặp', icon: '🔁', role: 'MOD', cost: 2, repeat: 1, desc: 'Kích hoạt bắn thêm +1 lần' },
-  { id: 'acid', name: 'Lõi Axit', icon: '🧪', role: 'PAS', cost: 1, dmg: 10, poison: 12, desc: '+10 ST & gắn 12 Độc/lượt' },
-  { id: 'frost', name: 'Lõi Băng', icon: '❄️', role: 'PAS', cost: 1, dmg: 12, freeze: true, desc: '+12 ST & đóng băng 1 lượt' },
-  { id: 'aegis', name: 'Tụ Khiên', icon: '🛡️', role: 'PAS', cost: 1, shield: 14, desc: 'Nội tại: +14 Giáp Thành mỗi lượt' }
+  { id: 'pulse',  name: 'Đạn Xung',   icon: '🔹', minR: 0, maxR: 4, dmg: 22, desc: 'Bắn thẳng cột' },
+  { id: 'amp',    name: 'Khuếch Đại', icon: '🔺', minR: 0, maxR: 4, mult: 1.45, desc: 'Nhân sát thương chồng' },
+  { id: 'aegis',  name: 'Tụ Khiên',   icon: '🛡️', minR: 0, maxR: 4, shield: 12, desc: '+Giáp Thành mỗi đợt' },
+  { id: 'pierce', name: 'Tia Xuyên',  icon: '⚡', minR: 1, maxR: 4, dmg: 16, pierce: true, desc: 'Xuyên cả cột (Hiếm+)' },
+  { id: 'acid',   name: 'Lõi Axit',   icon: '🧪', minR: 1, maxR: 4, dmg: 10, poison: 12, desc: 'Gắn Độc mỗi đợt (Hiếm+)' },
+  { id: 'frost',  name: 'Lõi Băng',   icon: '❄️', minR: 1, maxR: 4, dmg: 12, freeze: true, desc: 'Đóng băng 1 đợt (Hiếm+)' },
+  { id: 'spread', name: 'Pháo Chùm',  icon: '🔱', minR: 2, maxR: 4, dmg: 18, spread: true, desc: 'Bắn lan 3 cột (Sử Thi+)' },
+  { id: 'echo',   name: 'Mạch Lặp',   icon: '🔁', minR: 2, maxR: 4, repeat: 1, desc: 'Kích hoạt +1 lần (Sử Thi+)' },
+  { id: 'void',   name: 'Lõi Hư Không',icon:'🌀', minR: 3, maxR: 4, dmg: 15, pctHp: 0.12, desc: '+12% máu quái (Huyền Thoại+)' }
 ];
 
 window.SYNTHESIS_BRANCHES = [
-  { id: 'railgun', name: '⚡ SIÊU PHÁO RAILGUN', req: ['pulse', 'amp', 'echo'], bonusMult: 1.5, forcePierce: true, desc: 'Tiến hóa: Xuyên cả cột +50% tổng ST!' },
-  { id: 'plague_storm', name: '☣️ BÃO AXIT DỊCH HẠCH', req: ['spread', 'acid'], bonusMult: 1.25, bonusPoison: 15, desc: 'Tiến hóa: Lan 3 cột + nổ thêm 15 Độc!' },
-  { id: 'cryo_shatter', name: '🧊 PHÁ BĂNG CỘNG HƯỞNG', req: ['pierce', 'frost'], bonusMult: 1.4, desc: 'Tiến hóa: Đóng băng cả cột +40% ST!' }
+  { id: 'railgun', name: '⚡ RAILGUN', req: ['pulse', 'amp', 'echo'], bonusMult: 1.5, forcePierce: true },
+  { id: 'plague',  name: '☣️ BÃO ĐỘC', req: ['spread', 'acid'], bonusMult: 1.25, bonusPoison: 18 },
+  { id: 'cryo',    name: '🧊 PHÁ BĂNG',req: ['pierce', 'frost'], bonusMult: 1.4 },
+  { id: 'collapse',name: '🌌 SỤP ĐỔ', req: ['void', 'amp'], bonusMult: 1.35, forcePierce: true }
 ];
+
+window.rollRandomChip = function() {
+  const totalW = window.RARITIES.reduce((s, r) => s + r.weight, 0);
+  let roll = Math.random() * totalW, rIdx = 0;
+  for (let i = 0; i < window.RARITIES.length; i++) {
+    roll -= window.RARITIES[i].weight;
+    if (roll <= 0) { rIdx = i; break; }
+  }
+  const rar = window.RARITIES[rIdx];
+  const valid = window.CHIP_POOL.filter(c => rIdx >= c.minR && rIdx <= c.maxR);
+  const base = valid[Math.floor(Math.random() * valid.length)];
+  return {
+    ...base,
+    rIdx, rarity: rar,
+    dmg: base.dmg ? Math.round(base.dmg * rar.mult) : 0,
+    poison: base.poison ? Math.round(base.poison * rar.mult) : 0,
+    shield: base.shield ? Math.round(base.shield * rar.mult) : 0,
+    mult: base.mult ? +(1 + (base.mult - 1) * (0.85 + rIdx * 0.15)).toFixed(2) : 0
+  };
+};
 
 window.evalChipStack = function(stack) {
   if (!stack || !stack.length) return null;
   const ids = stack.map(c => c.id);
   const branch = window.SYNTHESIS_BRANCHES.find(b => b.req.every(r => ids.includes(r))) || null;
-  let baseDmg = 0, mult = 1, repeat = 1, poison = 0, shield = 0, pierce = false, spread = false, freeze = false;
+  let baseDmg = 0, mult = 1, repeat = 1, poison = 0, shield = 0, pctHp = 0;
+  let pierce = false, spread = false, freeze = false;
+
   for (const c of stack) {
     baseDmg += c.dmg || 0;
     if (c.mult) mult *= c.mult;
     if (c.repeat) repeat += c.repeat;
     poison += c.poison || 0;
     shield += c.shield || 0;
+    pctHp += c.pctHp || 0;
     if (c.pierce) pierce = true;
     if (c.spread) spread = true;
     if (c.freeze) freeze = true;
@@ -35,5 +69,5 @@ window.evalChipStack = function(stack) {
     poison += branch.bonusPoison || 0;
     if (branch.forcePierce) pierce = true;
   }
-  return { stack, branch, dmg: Math.round(baseDmg * mult), repeat, poison, shield, pierce, spread, freeze };
+  return { stack, branch, dmg: Math.round(baseDmg * mult), repeat, poison, shield, pctHp, pierce, spread, freeze };
 };

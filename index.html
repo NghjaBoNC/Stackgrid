@@ -4,28 +4,35 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
   <title>STACKGRID</title>
-  <link rel="stylesheet" href="style.css?v=1" />
+  <link rel="stylesheet" href="style.css?v=2" />
 </head>
 <body>
   <div class="app">
     <header class="hud">
       <div class="hud-l">
-        <span class="badge wave" id="turnLbl">VÒNG 1</span>
+        <span class="badge wave" id="turnLbl">ĐỢT 1</span>
         <span class="badge hp" id="hpLbl">❤️ 100</span>
         <span class="badge sh" id="shLbl">🛡️ 0</span>
       </div>
       <div class="hud-r">
-        <span class="badge ap" id="apLbl">⚡ 3/3</span>
-        <button id="endBtn" class="btn-end">Phóng Chip ⏭</button>
+        <span class="badge ap" id="apLbl">⚡ 5</span>
+        <button id="endBtn" class="btn-end">Qua Đợt ⏭</button>
       </div>
     </header>
-    <div class="lane-tag">⚠️ TUYẾN XÂM NHẬP (5 Ô TRÊN) • QUÁI TIẾN XUỐNG MỖI LƯỢT</div>
+
     <main id="board" class="board"></main>
-    <section id="stackBar" class="stack-bar">Chạm vào một Chip bên dưới để đặt hoặc xếp chồng lên lưới 5×3.</section>
-    <div id="logBar" class="log-bar">⚡ Sẵn sàng thiết lập trận địa Chip!</div>
-    <footer id="hand" class="hand"></footer>
+
+    <section id="stackBar" class="stack-bar">
+      <span id="stackTxt">Bấm <b>Tạo Chip</b> bên dưới để triệu hồi vào kho 3×5.</span>
+      <button id="scrapBtn" class="btn-scrap" style="display:none">♻️ Rã +1⚡</button>
+    </section>
+
+    <footer class="ctrl-bar">
+      <div id="logBar" class="log-bar">⚡ Sẵn sàng khởi tạo Chip!</div>
+      <button id="summonBtn" class="btn-summon">🎲 Tạo Chip (1⚡)</button>
+    </footer>
   </div>
-  <script src="chips-data.js?v=1"></script>
-  <script src="engine.js?v=1"></script>
+  <script src="chips-data.js?v=2"></script>
+  <script src="engine.js?v=2"></script>
 </body>
 </html>

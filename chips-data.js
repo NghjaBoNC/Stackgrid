@@ -7,24 +7,26 @@ window.RARITIES = [
 ];
 
 window.CHIP_POOL = [
-  { id: 'pulse',  name: 'Đạn Xung',    icon: '🔹', minR: 0, maxR: 4, dmg: 26, desc: 'Bắn thẳng cột' },
-  { id: 'ember',  name: 'Đạn Nổ',      icon: '🔥', minR: 0, maxR: 4, dmg: 18, splash: true, desc: 'Nổ lan 2 ô ngang mục tiêu' },
-  { id: 'amp',    name: 'Khuếch Đại',  icon: '🔺', minR: 0, maxR: 4, mult: 1.5, desc: 'Nhân sát thương cả chồng' },
-  { id: 'pierce', name: 'Tia Xuyên',   icon: '⚡', minR: 1, maxR: 4, dmg: 20, pierce: true, desc: 'Xuyên cả cột (Hiếm+)' },
-  { id: 'acid',   name: 'Lõi Axit',    icon: '🧪', minR: 1, maxR: 4, dmg: 12, poison: 14, desc: 'Gắn Độc mỗi đợt (Hiếm+)' },
-  { id: 'frost',  name: 'Lõi Băng',    icon: '❄️', minR: 1, maxR: 4, dmg: 14, freeze: true, desc: 'Đóng băng 1 đợt (Hiếm+)' },
-  { id: 'spread', name: 'Pháo Chùm',   icon: '🔱', minR: 2, maxR: 4, dmg: 22, spread: true, desc: 'Bắn lan 3 cột (Sử Thi+)' },
-  { id: 'echo',   name: 'Mạch Lặp',    icon: '🔁', minR: 2, maxR: 4, repeat: 1, desc: 'Kích hoạt +1 lần (Sử Thi+)' },
-  { id: 'void',   name: 'Lõi Hư Không',icon: '🌀', minR: 3, maxR: 4, dmg: 20, pctHp: 0.15, desc: '+15% máu tối đa quái (Huyền Thoại+)' }
+  { id: 'ember',   name: 'Đạn Nổ',     icon: '🔥', minR: 0, maxR: 4, dmg: 24, shape: 'DIAMOND', color: '#fb923c' },
+  { id: 'pulse',   name: 'Liên Thanh', icon: '🔹', minR: 0, maxR: 4, dmg: 22, shape: 'MULTI',   color: '#38bdf8' },
+  { id: 'amp',     name: 'Khuếch Đại', icon: '🔺', minR: 0, maxR: 4, dmg: 6,  shape: 'MOD', mult: 1.55, color: '#facc15' },
+  { id: 'acid',    name: 'Lõi Axit',   icon: '🧪', minR: 1, maxR: 4, dmg: 12, poison: 14, shape: 'DIAMOND', color: '#4ade80' },
+  { id: 'frost',   name: 'Lõi Băng',   icon: '❄️', minR: 1, maxR: 4, dmg: 14, freeze: 1,  shape: 'SQUARE',  color: '#67e8f9' },
+  { id: 'pierce',  name: 'Tia Xuyên',  icon: '⚡', minR: 1, maxR: 4, dmg: 22, shape: 'PIERCE',  color: '#c084fc' },
+  { id: 'shock',   name: 'Xung Lực',   icon: '🧲', minR: 1, maxR: 4, dmg: 14, knockback: 1, shape: 'DIAMOND', color: '#f472b6' },
+  { id: 'recycle', name: 'Tái Chế',    icon: '🔋', minR: 1, maxR: 4, dmg: 15, shape: 'MOD', recycle: 1, color: '#34d399' },
+  { id: 'echo',    name: 'Mạch Lặp',   icon: '🔁', minR: 2, maxR: 4, dmg: 8,  shape: 'MOD', repeat: 1, color: '#e879f9' },
+  { id: 'void',    name: 'Hư Không',   icon: '🌀', minR: 3, maxR: 4, dmg: 18, pctHp: 0.12, shape: 'SQUARE', color: '#f43f5e' }
 ];
 
 window.SYNTHESIS_BRANCHES = [
-  { id: 'railgun',  name: '⚡ RAILGUN',   req: ['pulse', 'amp', 'echo'], bonusMult: 1.5, forcePierce: true },
-  { id: 'hellfire', name: '💥 HỎA NGỤC',  req: ['ember', 'amp'],         bonusMult: 1.35, forceSplash: true },
-  { id: 'plague',   name: '☣️ BÃO ĐỘC',   req: ['spread', 'acid'],       bonusMult: 1.25, bonusPoison: 18 },
-  { id: 'cryo',     name: '🧊 PHÁ BĂNG',  req: ['pierce', 'frost'],      bonusMult: 1.4 },
-  { id: 'collapse', name: '🌌 SỤP ĐỔ',    req: ['void', 'amp'],          bonusMult: 1.35, forcePierce: true }
+  { id: 'railgun',  name: '⚡ RAILGUN',   req: ['pulse', 'pierce'], bonusMult: 1.4, forcePierce: true },
+  { id: 'thermo',   name: '♨️ SỐC NHIỆT', req: ['ember', 'frost'],  bonusMult: 1.35, iceBonus: true },
+  { id: 'virulent', name: '☣️ ĐỘC BẠO',   req: ['ember', 'acid'],   bonusMult: 1.3 },
+  { id: 'singul',   name: '🌌 DỊ ĐIỂM',   req: ['void', 'shock'],   bonusMult: 1.4, pullCenter: true }
 ];
+
+const TIER_SCALE = [0, 1.0, 0.75, 0.55, 1.0];
 
 window.rollRandomChip = function() {
   const totalW = window.RARITIES.reduce((s, r) => s + r.weight, 0);
@@ -47,27 +49,72 @@ window.rollRandomChip = function() {
 
 window.evalChipStack = function(stack) {
   if (!stack || !stack.length) return null;
-  const ids = stack.map(c => c.id);
+  const counts = {};
+  stack.forEach(c => { counts[c.id] = (counts[c.id] || 0) + 1; });
+  const maxSame = Math.max(...Object.values(counts));
+  const breakthrough = maxSame >= 4;
+
+  const ids = Object.keys(counts);
   const branch = window.SYNTHESIS_BRANCHES.find(b => b.req.every(r => ids.includes(r))) || null;
-  let baseDmg = 0, mult = 1, repeat = 1, poison = 0, pctHp = 0;
-  let pierce = false, spread = false, freeze = false, splash = false;
+
+  let rawDmg = 0, mult = 1, repeat = 1, poison = 0, pctHp = 0, knockback = 0, recycle = 0;
+  let shots = 1, pierceCount = 1, sideCols = false;
+  let diamondAlpha = 0, squareRadius = -1;
+  let freeze = false, detonatePoison = false, iceBonus = false, pullCenter = false;
+  let fxColor = stack[stack.length - 1].color || '#38bdf8';
 
   for (const c of stack) {
-    baseDmg += c.dmg || 0;
+    const cnt = counts[c.id];
+    const scale = TIER_SCALE[Math.min(4, cnt)];
+    rawDmg += (c.dmg || 0) * scale;
     if (c.mult) mult *= c.mult;
     if (c.repeat) repeat += c.repeat;
-    poison += c.poison || 0;
-    pctHp += c.pctHp || 0;
-    if (c.pierce) pierce = true;
-    if (c.spread) spread = true;
+    if (c.recycle) recycle += c.recycle;
+    if (c.poison) poison += Math.round(c.poison * scale);
+    if (c.pctHp) pctHp += c.pctHp * scale;
     if (c.freeze) freeze = true;
-    if (c.splash) splash = true;
+    if (c.knockback) knockback = Math.max(knockback, cnt >= 4 ? 6 : 1);
+
+    if (c.shape === 'DIAMOND') {
+      diamondAlpha = Math.max(diamondAlpha, cnt);
+      fxColor = c.color;
+      if (c.id === 'acid' && cnt >= 4) detonatePoison = true;
+    } else if (c.shape === 'SQUARE') {
+      const sqMap = [-1, 0, 1, 2, 9];
+      squareRadius = Math.max(squareRadius, sqMap[Math.min(4, cnt)]);
+      fxColor = c.color;
+      if (c.id === 'frost' && cnt >= 4) iceBonus = true;
+      if (c.id === 'void' && cnt >= 4) pullCenter = true;
+    } else if (c.shape === 'MULTI') {
+      shots = Math.max(shots, [1, 1, 2, 4, 6][Math.min(4, cnt)]);
+      fxColor = c.color;
+    } else if (c.shape === 'PIERCE') {
+      pierceCount = Math.max(pierceCount, [1, 2, 4, 6, 99][Math.min(4, cnt)]);
+      if (cnt >= 4) sideCols = true;
+      fxColor = c.color;
+    }
   }
+
   if (branch) {
     mult *= branch.bonusMult || 1;
-    poison += branch.bonusPoison || 0;
-    if (branch.forcePierce) pierce = true;
-    if (branch.forceSplash) splash = true;
+    if (branch.forcePierce) pierceCount = 99;
+    if (branch.iceBonus) iceBonus = true;
+    if (branch.pullCenter) pullCenter = true;
   }
-  return { stack, branch, dmg: Math.round(baseDmg * mult), repeat, poison, pctHp, pierce, spread, freeze, splash };
+
+  const shapes = [];
+  if (diamondAlpha > 0) shapes.push(diamondAlpha >= 4 ? '💠Toàn sân (4 ô)' : `💠${diamondAlpha} ô (Thoi)`);
+  if (squareRadius >= 0) shapes.push(squareRadius >= 9 ? '🟦5×6 (Toàn sân)' : `🟦${squareRadius * 2 + 1}×${squareRadius * 2 + 1}`);
+  if (shots > 1) shapes.push(`🔹${shots} phát`);
+  if (pierceCount > 1) shapes.push(pierceCount >= 99 ? '⚡Xuyên cột' : `⚡Xuyên ${pierceCount}`);
+  if (!shapes.length) shapes.push('🎯Đơn thể');
+
+  return {
+    stack, branch, breakthrough, maxSame, fxColor,
+    dmg: Math.max(1, Math.round(rawDmg * mult)),
+    repeat, shots, pierceCount, sideCols,
+    diamondAlpha, squareRadius,
+    poison, detonatePoison, freeze, iceBonus, pctHp, pullCenter, knockback, recycle,
+    rangeLabel: shapes.join(' + ')
+  };
 };

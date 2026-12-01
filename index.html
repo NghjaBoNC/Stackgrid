@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>STACKGRID</title>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <title>STACKGRID v0.4</title>
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <div class="app">
@@ -19,19 +19,22 @@
       </div>
     </header>
 
-    <main id="board" class="board"></main>
+    <div class="board-wrap">
+      <main id="board" class="board"></main>
+      <div id="fxLayer" class="fx-layer"></div>
+    </div>
 
     <section id="stackBar" class="stack-bar">
-      <span id="stackTxt">Chip đưa lên <b>Hàng Đặt</b> sẽ phóng đi tấn công và <b>biến mất</b> sau khi qua đợt!</span>
+      <span id="stackTxt">Xếp chồng 4 chip cùng loại để mở khóa <b>Đột Phá Tầng 4</b> (xóa giảm ST)!</span>
       <button id="scrapBtn" class="btn-scrap" style="display:none">♻️ Rã +1⚡</button>
     </section>
 
     <footer class="ctrl-bar">
-      <div id="logBar" class="log-bar">⚡ Bấm Tạo Chip để nạp đạn vào kho 3×5!</div>
+      <div id="logBar" class="log-bar">⚡ Bấm Tạo Chip để triệu hồi vào kho 3×5!</div>
       <button id="summonBtn" class="btn-summon">🎲 Tạo Chip (1⚡)</button>
     </footer>
   </div>
-  <script src="chips-data.js?v=3"></script>
-  <script src="engine.js?v=3"></script>
+  <script src="chips-data.js?v=4"></script>
+  <script src="engine.js?v=4"></script>
 </body>
 </html>

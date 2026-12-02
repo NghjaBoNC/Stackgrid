@@ -1,107 +1,95 @@
 import * as THREE from 'three';
 
 export class MeshFactory {
-  static createBoardBase(size = 21) {
+  static createBoardBase(size = 61) {
     const group = new THREE.Group();
     const half = (size - 1) / 2;
+    const center = half;
 
     // Bệ nền tối phía dưới
-    const baseGeo = new THREE.BoxGeometry(size + 0.8, 0.4, size + 0.8);
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x060b16, roughness: 0.8, metalness: 0.3 });
+    const baseGeo = new THREE.BoxGeometry(size + 1.2, 0.4, size + 1.2);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x050912, roughness: 0.85, metalness: 0.3 });
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
     baseMesh.position.y = -0.25;
     group.add(baseMesh);
 
-    // Từng ô lưới 21x21
+    // Dùng 1 InstancedMesh duy nhất cho toàn bộ 3.721 ô lưới
+    const total = size * size;
     const tileGeo = new THREE.BoxGeometry(0.92, 0.08, 0.92);
-    const matBuild = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.2 });
-    const matSpawn = new THREE.MeshStandardMaterial({ color: 0x260b15, emissive: 0x4c0519, emissiveIntensity: 0.35 });
-    const matCorePad = new THREE.MeshStandardMaterial({ color: 0x082f49, emissive: 0x0284c7, emissiveIntensity: 0.5 });
+    const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, metalness: 0.2 });
+    const instTiles = new THREE.InstancedMesh(tileGeo, tileMat, total);
 
-    const pickables = [];
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    let idx = 0;
+
     for (let z = 0; z < size; z++) {
       for (let x = 0; x < size; x++) {
+        dummy.position.set(x - half, 0, z - half);
+        dummy.updateMatrix();
+        instTiles.setMatrixAt(idx, dummy.matrix);
+
         const isSpawn = x === 0 || x === size - 1 || z === 0 || z === size - 1;
-        const isCore = x >= 9 && x <= 11 && z >= 9 && z <= 11;
-        const mat = isCore ? matCorePad : (isSpawn ? matSpawn : matBuild);
-        const tile = new THREE.Mesh(tileGeo, mat);
-        tile.position.set(x - half, 0, z - half);
-        tile.userData = { gx: x, gz: z };
-        group.add(tile);
-        pickables.push(tile);
+        const isCore = Math.abs(x - center) <= 1 && Math.abs(z - center) <= 1;
+        if (isCore) color.setHex(0x0369a1);
+        else if (isSpawn) color.setHex(0x4c0519);
+        else color.setHex((x + z) % 2 === 0 ? 0x0f172a : 0x131d33);
+
+        instTiles.setColorAt(idx, color);
+        idx++;
       }
     }
+    instTiles.instanceMatrix.needsUpdate = true;
+    if (instTiles.instanceColor) instTiles.instanceColor.needsUpdate = true;
+    group.add(instTiles);
 
-    return { group, pickables };
+    return group;
   }
 
   static createCoreMesh() {
     const group = new THREE.Group();
 
-    const crystalGeo = new THREE.OctahedronGeometry(0.95, 0);
+    const crystalGeo = new THREE.OctahedronGeometry(1.15, 0);
     const crystalMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.9,
+      emissiveIntensity: 0.95,
       roughness: 0.15,
       metalness: 0.8
     });
     const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-    crystal.position.y = 1.45;
+    crystal.position.y = 1.65;
     group.add(crystal);
 
-    const ringGeo = new THREE.TorusGeometry(1.35, 0.06, 8, 24);
+    const ringGeo = new THREE.TorusGeometry(1.6, 0.07, 8, 28);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 1.45;
+    ring.position.y = 1.65;
     group.add(ring);
 
-    const light = new THREE.PointLight(0x38bdf8, 8, 12);
-    light.position.set(0, 2.2, 0);
+    const light = new THREE.PointLight(0x38bdf8, 12, 18);
+    light.position.set(0, 2.6, 0);
     group.add(light);
 
     return { group, crystal, ring, light };
   }
 
-  static createWallMesh() {
-    const group = new THREE.Group();
-    const geo = new THREE.BoxGeometry(0.84, 0.72, 0.84);
+  static createWallInstancedMesh(maxCount) {
+    const geo = new THREE.BoxGeometry(0.86, 0.78, 0.86);
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      emissive: 0x0f172a,
-      roughness: 0.4,
-      metalness: 0.6
-    });
-    const box = new THREE.Mesh(geo, mat);
-    box.position.y = 0.4;
-    group.add(box);
-
-    const edges = new THREE.EdgesGeometry(geo);
-    const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
-    line.position.copy(box.position);
-    group.add(line);
-
-    return group;
-  }
-
-  static createEnemyMesh() {
-    const group = new THREE.Group();
-    const geo = new THREE.ConeGeometry(0.32, 0.72, 5);
-    geo.rotateX(Math.PI / 2);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xf43f5e,
-      emissive: 0x9f1239,
+      color: 0x38bdf8,
+      emissive: 0x0c4a6e,
       emissiveIntensity: 0.65,
-      roughness: 0.3
+      roughness: 0.35,
+      metalness: 0.7
     });
-    const body = new THREE.Mesh(geo, mat);
-    body.position.y = 0.42;
-    group.add(body);
-    return group;
+    const inst = new THREE.InstancedMesh(geo, mat, maxCount);
+    inst.count = 0;
+    return inst;
   }
 
-  static createArrowHelper() {
+  static createArrowInstancedMesh(maxCount) {
     const shape = new THREE.Shape();
     shape.moveTo(0, 0.24);
     shape.lineTo(0.14, -0.14);
@@ -111,7 +99,30 @@ export class MeshFactory {
 
     const geo = new THREE.ShapeGeometry(shape);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, side: THREE.DoubleSide });
-    return new THREE.Mesh(geo, mat);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide
+    });
+    const inst = new THREE.InstancedMesh(geo, mat, maxCount);
+    inst.count = 0;
+    return inst;
+  }
+
+  static createEnemyMesh() {
+    const group = new THREE.Group();
+    const geo = new THREE.ConeGeometry(0.35, 0.78, 5);
+    geo.rotateX(Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xf43f5e,
+      emissive: 0x9f1239,
+      emissiveIntensity: 0.7,
+      roughness: 0.3
+    });
+    const body = new THREE.Mesh(geo, mat);
+    body.position.y = 0.45;
+    group.add(body);
+    return group;
   }
 }

@@ -8,11 +8,10 @@ export class WaveDirector {
 
   triggerWave() {
     const w = this.state.wave;
-    const count = 6 + w * 2;
-    const hp = 80 + w * 25;
-    const speed = Math.min(3.4, 1.85 + w * 0.08);
+    const count = 10 + w * 3;
+    const hp = 85 + w * 28;
+    const speed = Math.min(5.2, 2.75 + w * 0.12);
 
-    // Chọn 2-4 cửa xuất phát ngẫu nhiên ở 4 rìa bản đồ
     const edges = [0, 1, 2, 3].sort(() => Math.random() - 0.5).slice(0, Math.min(4, 2 + Math.floor(w / 2)));
     for (let i = 0; i < count; i++) {
       const edge = edges[i % edges.length];
@@ -35,7 +34,7 @@ export class WaveDirector {
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) {
         this.triggerWave();
-        this.waveTimer = 11.0;
+        this.waveTimer = 13.0;
       }
     } else {
       this.spawnCooldown -= dt;
@@ -50,19 +49,18 @@ export class WaveDirector {
           speed: spec.speed,
           dmg: spec.dmg
         });
-        this.spawnCooldown = 0.35;
+        this.spawnCooldown = 0.25;
       }
     }
 
-    // Di chuyển quái theo Flow Field
+    const c = s.center;
     for (let i = s.enemies.length - 1; i >= 0; i--) {
       const e = s.enemies[i];
       const { vx, vz } = s.flowField.getVector(e.x, e.z);
       e.x += vx * e.speed * dt;
       e.z += vz * e.speed * dt;
 
-      // Kiểm tra chạm vùng Core 3x3 (tâm 10,10 bán kính 1.35)
-      if (Math.abs(e.x - 10) <= 1.35 && Math.abs(e.z - 10) <= 1.35) {
+      if (Math.abs(e.x - c) <= 1.45 && Math.abs(e.z - c) <= 1.45) {
         s.coreHp = Math.max(0, s.coreHp - e.dmg);
         s.events.push({ type: 'CORE_HIT', x: e.x, z: e.z });
         s.enemies.splice(i, 1);

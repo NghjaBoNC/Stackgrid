@@ -1,10 +1,11 @@
 import { FlowField } from './FlowField.js';
 
 export class GameState {
-  constructor() {
-    this.size = 21;
-    this.coreMin = 9;
-    this.coreMax = 11;
+  constructor(size = 61) {
+    this.size = size;
+    this.center = (size - 1) >> 1; // 30 với bản đồ 61x61
+    this.coreMin = this.center - 1; // 29
+    this.coreMax = this.center + 1; // 31
     this.coreHp = 1000;
     this.maxCoreHp = 1000;
     this.wave = 1;
@@ -13,8 +14,8 @@ export class GameState {
     this.gridVersion = 1;
     this.events = [];
 
-    // 0: Đất trống, 1: Vật cản/Công trình, 2: Core 3x3
-    this.grid = Array.from({ length: this.size }, () => Uint8Array.from({ length: this.size }, () => 0));
+    // 0: Đất trống, 1: Tường/Công trình, 2: Core 3x3
+    this.grid = Array.from({ length: this.size }, () => new Uint8Array(this.size));
     for (let z = this.coreMin; z <= this.coreMax; z++) {
       for (let x = this.coreMin; x <= this.coreMax; x++) {
         this.grid[z][x] = 2;
@@ -34,8 +35,10 @@ export class GameState {
   }
 
   toggleTestWall(gx, gz) {
+    if (gx < 0 || gx >= this.size || gz < 0 || gz >= this.size) return false;
+
     if (this.isSpawnZone(gx, gz)) {
-      this.events.push({ type: 'TOAST', msg: '⚠️ Không thể xây trên vùng rìa quái xuất hiện!' });
+      this.events.push({ type: 'TOAST', msg: '⚠️ Viền ngoài cùng là vùng quái xuất hiện!' });
       return false;
     }
     if (this.isCoreZone(gx, gz)) {
@@ -47,10 +50,10 @@ export class GameState {
       this.grid[gz][gx] = 0;
       this.flowField.compute(this.grid);
       this.gridVersion++;
+      this.events.push({ type: 'TOAST', msg: `🗑️ Đã gỡ tường tại (${gx}, ${gz})` });
       return true;
     }
 
-    // Không cho đặt đè lên ô đang có quái đứng
     const occupied = this.enemies.some(e => Math.round(e.x) === gx && Math.round(e.z) === gz);
     if (occupied) {
       this.events.push({ type: 'TOAST', msg: '👾 Có quái đang đứng trên ô này!' });
@@ -65,6 +68,7 @@ export class GameState {
     this.grid[gz][gx] = 1;
     this.flowField.compute(this.grid);
     this.gridVersion++;
+    this.events.push({ type: 'TOAST', msg: `🧱 Đã đặt tường tại (${gx}, ${gz})` });
     return true;
   }
 

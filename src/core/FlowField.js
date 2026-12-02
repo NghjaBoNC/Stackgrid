@@ -1,9 +1,61 @@
+class MinHeap {
+  constructor() {
+    this.data = [];
+  }
+  push(node) {
+    const a = this.data;
+    a.push(node);
+    let i = a.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (a[p].d <= node.d) break;
+      a[i] = a[p];
+      i = p;
+    }
+    a[i] = node;
+  }
+  pop() {
+    const a = this.data;
+    if (a.length === 0) return null;
+    const top = a[0];
+    const last = a.pop();
+    if (a.length > 0) {
+      let i = 0;
+      const half = a.length >> 1;
+      while (i < half) {
+        let left = (i << 1) + 1;
+        let right = left + 1;
+        let best = right < a.length && a[right].d < a[left].d ? right : left;
+        if (last.d <= a[best].d) break;
+        a[i] = a[best];
+        i = best;
+      }
+      a[i] = last;
+    }
+    return top;
+  }
+  get size() {
+    return this.data.length;
+  }
+}
+
+const DIRS = [
+  { dx: 1, dz: 0, cost: 1 },
+  { dx: -1, dz: 0, cost: 1 },
+  { dx: 0, dz: 1, cost: 1 },
+  { dx: 0, dz: -1, cost: 1 },
+  { dx: 1, dz: 1, cost: 1.4142 },
+  { dx: 1, dz: -1, cost: 1.4142 },
+  { dx: -1, dz: 1, cost: 1.4142 },
+  { dx: -1, dz: -1, cost: 1.4142 }
+];
+
 export class FlowField {
-  constructor(size = 21) {
+  constructor(size = 61) {
     this.size = size;
-    this.dist = Array.from({ length: size }, () => Float32Array.from({ length: size }, () => Infinity));
-    this.vx = Array.from({ length: size }, () => Float32Array.from({ length: size }, () => 0));
-    this.vz = Array.from({ length: size }, () => Float32Array.from({ length: size }, () => 0));
+    this.dist = Array.from({ length: size }, () => new Float32Array(size));
+    this.vx = Array.from({ length: size }, () => new Float32Array(size));
+    this.vz = Array.from({ length: size }, () => new Float32Array(size));
   }
 
   inBounds(x, z) {
@@ -12,43 +64,30 @@ export class FlowField {
 
   compute(grid) {
     const N = this.size;
-    const queue = [];
+    const heap = new MinHeap();
 
     for (let z = 0; z < N; z++) {
+      this.dist[z].fill(Infinity);
+      this.vx[z].fill(0);
+      this.vz[z].fill(0);
       for (let x = 0; x < N; x++) {
-        this.dist[z][x] = Infinity;
-        this.vx[z][x] = 0;
-        this.vz[z][x] = 0;
         if (grid[z][x] === 2) {
           this.dist[z][x] = 0;
-          queue.push({ x, z, d: 0 });
+          heap.push({ x, z, d: 0 });
         }
       }
     }
 
-    const dirs = [
-      { dx: 1, dz: 0, cost: 1 },
-      { dx: -1, dz: 0, cost: 1 },
-      { dx: 0, dz: 1, cost: 1 },
-      { dx: 0, dz: -1, cost: 1 },
-      { dx: 1, dz: 1, cost: 1.414 },
-      { dx: 1, dz: -1, cost: 1.414 },
-      { dx: -1, dz: 1, cost: 1.414 },
-      { dx: -1, dz: -1, cost: 1.414 }
-    ];
-
-    let head = 0;
-    while (head < queue.length) {
-      queue.sort((a, b) => a.d - b.d);
-      const cur = queue[head++];
+    while (heap.size > 0) {
+      const cur = heap.pop();
       if (cur.d > this.dist[cur.z][cur.x]) continue;
 
-      for (const dir of dirs) {
+      for (let i = 0; i < 8; i++) {
+        const dir = DIRS[i];
         const nx = cur.x + dir.dx;
         const nz = cur.z + dir.dz;
-        if (!this.inBounds(nx, nz) || grid[nz][nx] === 1) continue;
+        if (nx < 0 || nx >= N || nz < 0 || nz >= N || grid[nz][nx] === 1) continue;
 
-        // Chống cắt góc tường khi đi chéo
         if (dir.dx !== 0 && dir.dz !== 0) {
           if (grid[cur.z][cur.x + dir.dx] === 1 || grid[cur.z + dir.dz][cur.x] === 1) continue;
         }
@@ -56,21 +95,21 @@ export class FlowField {
         const nd = cur.d + dir.cost;
         if (nd < this.dist[nz][nx]) {
           this.dist[nz][nx] = nd;
-          queue.push({ x: nx, z: nz, d: nd });
+          heap.push({ x: nx, z: nz, d: nd });
         }
       }
     }
 
-    // Tạo vector hướng di chuyển mượt từ gradient khoảng cách
     for (let z = 0; z < N; z++) {
       for (let x = 0; x < N; x++) {
         if (grid[z][x] !== 0 || !Number.isFinite(this.dist[z][x])) continue;
         let bestX = 0, bestZ = 0, minD = this.dist[z][x];
 
-        for (const dir of dirs) {
+        for (let i = 0; i < 8; i++) {
+          const dir = DIRS[i];
           const nx = x + dir.dx;
           const nz = z + dir.dz;
-          if (!this.inBounds(nx, nz) || grid[nz][nx] === 1) continue;
+          if (nx < 0 || nx >= N || nz < 0 || nz >= N || grid[nz][nx] === 1) continue;
           if (dir.dx !== 0 && dir.dz !== 0) {
             if (grid[z][x + dir.dx] === 1 || grid[z + dir.dz][x] === 1) continue;
           }
@@ -95,13 +134,23 @@ export class FlowField {
     if (gx <= 0 || gx >= N - 1 || gz <= 0 || gz >= N - 1) return false;
     if (grid[gz][gx] !== 0) return false;
 
+    // Tối ưu: nếu xung quanh 8 ô có ít hơn 2 vật cản/biên thì không thể tạo vòng kín
+    let adjBlocked = 0;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        const nx = gx + dx, nz = gz + dz;
+        if (nx <= 0 || nx >= N - 1 || nz <= 0 || nz >= N - 1 || grid[nz][nx] === 1) adjBlocked++;
+      }
+    }
+    if (adjBlocked < 2) return true;
+
     const copy = grid.map(row => row.slice());
     copy[gz][gx] = 1;
 
     const testField = new FlowField(N);
     testField.compute(copy);
 
-    // Kiểm tra toàn bộ 4 viền Spawn Zone vẫn còn đường về Core
     for (let i = 0; i < N; i++) {
       if (!Number.isFinite(testField.dist[0][i])) return false;
       if (!Number.isFinite(testField.dist[N - 1][i])) return false;

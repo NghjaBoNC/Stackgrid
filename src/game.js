@@ -1,7 +1,7 @@
 import {
   CHIP_DEFS, CHIP_MAP, CAT_COLORS, MAX_STACK, MAX_HAND, SPAWN_INTERVAL,
   getStarUpgradeCost, getScrapValue, rollRandomChipId, getDominantType, getActiveBreakpoints
-} from './chips.js?v=4';
+} from './chips.js?v=5';
 
 const GRID_COLS = 6;
 const GRID_ROWS = 9;
@@ -35,7 +35,7 @@ class StackgridECoop {
 
     this.sockets = new Map();
     this.selectedBoardKey = null;
-    this.dragState = null; // { source: 'hand'|'board', handIdx, fromKey, icon, label, x, y, active }
+    this.dragState = null;
 
     this.enemies = [];
     this.projectiles = [];
@@ -202,7 +202,13 @@ class StackgridECoop {
       btnDel.disabled = false;
       btnDel.textContent = `🗑️ Hủy (+${getScrapValue(item.star)}⚡)`;
     } else if (boardSock && boardSock.owner === 1) {
-      btnUp.disabled = true; btnUp.textContent = '⬆️ Nâng Sao';
+      if (boardSock.totalStars >= MAX_STACK) {
+        btnUp.disabled = true; btnUp.textContent = '⬆️ MAX ★10';
+      } else {
+        const cost = getStarUpgradeCost(boardSock.totalStars);
+        btnUp.disabled = this.sp < cost;
+        btnUp.textContent = `⬆️ Lên ★${boardSock.totalStars + 1} (${cost}⚡)`;
+      }
       btnDel.disabled = false;
       btnDel.textContent = `🗑️ Gỡ Ô (+${getScrapValue(boardSock.totalStars)}⚡)`;
     } else {
@@ -218,7 +224,31 @@ class StackgridECoop {
     });
   }
 
-  moveOrSwapBoardSocket(fromKey, toC, toR) {
+  applyMimicEffect(mStar, targetSock) {
+    const targetType = getDominantType(targetSock.chips);
+    if (!targetType || targetType === 'mimic') return false;
+    const pos = this.gridToPx(targetSock.c, targetSock.r);
+
+    if (mStar >= 10) {
+      targetSock.chips = { [targetType]: 10 };
+      targetSock.totalStars = 10;
+      this.sp += 75;
+      this.floats.push({ x: pos.x, y: pos.y - 10, txt: 'APEX ★10!', color: '#c084fc', life: 1.0 });
+    } else {
+      const addable = Math.min(mStar, MAX_STACK - targetSock.totalStars);
+      if (addable <= 0) return false;
+      targetSock.chips[targetType] = (targetSock.chips[targetType] || 0) + addable;
+      targetSock.totalStars += addable;
+      if (mStar >= 2) targetSock.bonusRange += 0.10;
+      if (mStar >= 4) targetSock.bonusAtk += 0.15;
+      if (mStar >= 6) this.addChipToHand(targetType, 1);
+      if (mStar >= 8) targetSock.bonusSpd += 0.20;
+      this.floats.push({ x: pos.x, y: pos.y - 10, txt: `COPY +${addable}!`, color: '#c084fc', life: 0.9 });
+    }
+    return true;
+  }
+
+  interactBoardSockets(fromKey, toC, toR) {
     if (getSlotOwner(toC, toR) !== 1) return false;
     const toKey = `${toC},${toR}`;
     if (fromKey === toKey) return false;
@@ -226,17 +256,59 @@ class StackgridECoop {
     if (!sockA || sockA.owner !== 1) return false;
 
     const sockB = this.sockets.get(toKey);
+    // 1. Kéo sang ô trống -> Di chuyển
     if (!sockB) {
       this.sockets.delete(fromKey);
       sockA.c = toC;
       sockA.r = toR;
       this.sockets.set(toKey, sockA);
       this.selectedBoardKey = toKey;
+      this.updateTrayButtons();
       this.setInspector(`↔️ Đã di chuyển chip sang ô mới.`);
       return true;
     }
 
-    // Đổi chỗ 2 ổ cắm trên bàn P1
+    const domA = getDominantType(sockA.chips);
+
+    // 2. Kéo ô Sao Chép (Mimic) trên bàn đè lên ô khác -> Copy
+    if (domA === 'mimic' && Object.keys(sockA.chips).length === 1) {
+      if (!this.applyMimicEffect(sockA.totalStars, sockB)) {
+        this.setInspector('⚠️ Không thể sao chép ô này hoặc ô đích đã đầy ★10!');
+        return false;
+      }
+      this.sockets.delete(fromKey);
+      this.selectedBoardKey = toKey;
+      this.inspectSocket(sockB);
+      this.updateTrayButtons();
+      return true;
+    }
+
+    // 3. Hai ô trên bàn CÙNG CẤP SAO và chưa đầy 10 tầng -> STACK / CHỒNG TẦNG!
+    if (sockA.totalStars === sockB.totalStars && sockB.totalStars < MAX_STACK) {
+      sockB.chips[domA] = (sockB.chips[domA] || 0) + 1;
+      sockB.totalStars += 1;
+      sockB.bonusAtk += sockA.bonusAtk;
+      sockB.bonusSpd += sockA.bonusSpd;
+      sockB.bonusRange += sockA.bonusRange;
+
+      this.sockets.delete(fromKey);
+      this.selectedBoardKey = toKey;
+
+      const pos = this.gridToPx(toC, toR);
+      const newCnt = sockB.chips[domA];
+      const hitBp = [2, 4, 6, 8, 10].includes(newCnt);
+      this.floats.push({
+        x: pos.x, y: pos.y - 10,
+        txt: hitBp ? `MỐC ${newCnt}! ★${sockB.totalStars}` : `STACK ★${sockB.totalStars}`,
+        color: hitBp ? '#fde047' : '#4ade80', life: 0.95
+      });
+
+      this.inspectSocket(sockB);
+      this.updateTrayButtons();
+      return true;
+    }
+
+    // 4. Khác cấp sao -> Hoán đổi vị trí 2 ổ chip
     this.sockets.delete(fromKey);
     this.sockets.delete(toKey);
     const oldC = sockA.c, oldR = sockA.r;
@@ -245,7 +317,8 @@ class StackgridECoop {
     this.sockets.set(toKey, sockA);
     this.sockets.set(fromKey, sockB);
     this.selectedBoardKey = toKey;
-    this.setInspector(`🔄 Đã hoán đổi vị trí 2 ổ chip.`);
+    this.inspectSocket(sockA);
+    this.updateTrayButtons();
     return true;
   }
 
@@ -261,7 +334,6 @@ class StackgridECoop {
     const sock = this.sockets.get(key);
     const ch = CHIP_MAP[item.typeId];
 
-    // 1. Ô trống: cho phép đặt trực tiếp chip ★1 lẫn chip ★2..★10!
     if (!sock) {
       this.placeNewSocket(c, r, 1, item.typeId, item.star);
       this.hand.splice(handIdx, 1);
@@ -272,39 +344,19 @@ class StackgridECoop {
       return true;
     }
 
-    // 2. Chip Toàn Năng: Sao Chép (Mimic)
     if (ch.id === 'mimic') {
-      const targetType = getDominantType(sock.chips);
-      if (!targetType || targetType === 'mimic') {
-        this.setInspector('⚠️ Không thể sao chép ô chỉ có Sao Chép!');
+      if (!this.applyMimicEffect(item.star, sock)) {
+        this.setInspector('⚠️ Không thể sao chép ô chỉ có Sao Chép hoặc ô đã đạt ★10!');
         return false;
-      }
-      const mStar = item.star;
-      const pos = this.gridToPx(c, r);
-      if (mStar >= 10) {
-        sock.chips = { [targetType]: 10 };
-        sock.totalStars = 10;
-        this.sp += 75;
-        this.floats.push({ x: pos.x, y: pos.y - 10, txt: 'APEX ★10!', color: '#c084fc', life: 1.0 });
-      } else {
-        const addable = Math.min(mStar, MAX_STACK - sock.totalStars);
-        if (addable <= 0) { this.setInspector('⚠️ Ô này đã đạt tối đa <b>10/10 tầng</b>!'); return false; }
-        sock.chips[targetType] = (sock.chips[targetType] || 0) + addable;
-        sock.totalStars += addable;
-        if (mStar >= 2) sock.bonusRange += 0.10;
-        if (mStar >= 4) sock.bonusAtk += 0.15;
-        if (mStar >= 6) this.addChipToHand(targetType, 1);
-        if (mStar >= 8) sock.bonusSpd += 0.20;
-        this.floats.push({ x: pos.x, y: pos.y - 10, txt: `COPY +${addable}!`, color: '#c084fc', life: 0.9 });
       }
       this.hand.splice(handIdx, 1);
       this.selectedHandIdx = -1;
+      this.selectedBoardKey = key;
       this.renderHandTray();
       this.inspectSocket(sock);
       return true;
     }
 
-    // 3. Chồng đồng sao lên ô đã có chip
     if (sock.totalStars >= MAX_STACK) {
       this.setInspector('⚠️ Ô này đã đầy tối đa <b>10 tầng (★10)</b>!');
       return false;
@@ -327,9 +379,49 @@ class StackgridECoop {
 
     this.hand.splice(handIdx, 1);
     this.selectedHandIdx = -1;
+    this.selectedBoardKey = key;
     this.renderHandTray();
     this.inspectSocket(sock);
     return true;
+  }
+
+  upgradeSelected() {
+    // 1. Nâng sao chip đang chọn dưới khay
+    const item = this.hand[this.selectedHandIdx];
+    if (item && item.star < MAX_STACK) {
+      const cost = getStarUpgradeCost(item.star);
+      if (this.sp < cost) return;
+      this.sp -= cost;
+      item.star += 1;
+      this.renderHandTray();
+      this.inspectHandChip(this.selectedHandIdx);
+      return;
+    }
+
+    // 2. Nâng sao trực tiếp ô chip đang chọn trên bàn P1
+    if (this.selectedBoardKey) {
+      const sock = this.sockets.get(this.selectedBoardKey);
+      if (!sock || sock.owner !== 1 || sock.totalStars >= MAX_STACK) return;
+      const cost = getStarUpgradeCost(sock.totalStars);
+      if (this.sp < cost) return;
+      this.sp -= cost;
+
+      const domId = getDominantType(sock.chips);
+      sock.chips[domId] = (sock.chips[domId] || 0) + 1;
+      sock.totalStars += 1;
+
+      const pos = this.gridToPx(sock.c, sock.r);
+      const newCnt = sock.chips[domId];
+      const hitBp = [2, 4, 6, 8, 10].includes(newCnt);
+      this.floats.push({
+        x: pos.x, y: pos.y - 10,
+        txt: hitBp ? `MỐC ${newCnt}! ★${sock.totalStars}` : `⬆️ ★${sock.totalStars}`,
+        color: '#fde047', life: 0.9
+      });
+
+      this.inspectSocket(sock);
+      this.updateTrayButtons();
+    }
   }
 
   scrapSelected() {
@@ -357,17 +449,7 @@ class StackgridECoop {
   }
 
   bindEvents() {
-    document.getElementById('btnUpgrade').onclick = () => {
-      const item = this.hand[this.selectedHandIdx];
-      if (!item || item.star >= MAX_STACK) return;
-      const cost = getStarUpgradeCost(item.star);
-      if (this.sp < cost) return;
-      this.sp -= cost;
-      item.star += 1;
-      this.renderHandTray();
-      this.inspectHandChip(this.selectedHandIdx);
-    };
-
+    document.getElementById('btnUpgrade').onclick = () => this.upgradeSelected();
     document.getElementById('btnScrap').onclick = () => this.scrapSelected();
 
     const btnBot = document.getElementById('btnBot');
@@ -376,7 +458,6 @@ class StackgridECoop {
       btnBot.classList.toggle('active', this.botEnabled);
     };
 
-    // Chạm lên ô bàn cờ: bắt đầu kéo chip P1 hoặc đặt chip đang chọn
     this.canvas.addEventListener('pointerdown', e => {
       const rect = this.canvas.getBoundingClientRect();
       const cell = this.pxToGrid(e.clientX - rect.left, e.clientY - rect.top);
@@ -385,6 +466,14 @@ class StackgridECoop {
       const sock = this.sockets.get(key);
 
       if (sock && sock.owner === 1) {
+        // Nếu đang chọn sẵn 1 ô khác trên bàn và chạm vào ô cùng cấp sao -> Stack luôn (hỗ trợ cả chạm lẫn kéo)
+        if (this.selectedBoardKey && this.selectedBoardKey !== key) {
+          const prevSock = this.sockets.get(this.selectedBoardKey);
+          if (prevSock && prevSock.totalStars === sock.totalStars && sock.totalStars < MAX_STACK) {
+            this.interactBoardSockets(this.selectedBoardKey, cell.c, cell.r);
+            return;
+          }
+        }
         const ch = CHIP_MAP[getDominantType(sock.chips)];
         this.selectedBoardKey = key;
         this.selectedHandIdx = -1;
@@ -423,7 +512,6 @@ class StackgridECoop {
 
       if (!ds.active) return;
 
-      // Kiểm tra thả trực tiếp vào nút Hủy
       const scrapRect = document.getElementById('btnScrap').getBoundingClientRect();
       if (e.clientX >= scrapRect.left && e.clientX <= scrapRect.right && e.clientY >= scrapRect.top && e.clientY <= scrapRect.bottom) {
         this.scrapSelected();
@@ -437,7 +525,7 @@ class StackgridECoop {
       if (ds.source === 'hand') {
         this.applyHandChipToCell(ds.handIdx, cell.c, cell.r);
       } else if (ds.source === 'board') {
-        this.moveOrSwapBoardSocket(ds.fromKey, cell.c, cell.r);
+        this.interactBoardSockets(ds.fromKey, cell.c, cell.r);
       }
     };
 
@@ -844,17 +932,22 @@ class StackgridECoop {
     ctx.fillText('💠', ox + 5.5 * cs, oy + 4.5 * cs);
 
     const selHand = this.hand[this.selectedHandIdx];
+    const selBoard = this.selectedBoardKey ? this.sockets.get(this.selectedBoardKey) : null;
+
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
         const owner = getSlotOwner(c, r);
         if (!owner) continue;
-        const sock = this.sockets.get(`${c},${r}`);
-        const canStack = owner === 1 && selHand && sock && sock.totalStars < MAX_STACK && (selHand.typeId === 'mimic' || sock.totalStars === selHand.star);
+        const key = `${c},${r}`;
+        const sock = this.sockets.get(key);
+        const canStackFromHand = owner === 1 && selHand && sock && sock.totalStars < MAX_STACK && (selHand.typeId === 'mimic' || sock.totalStars === selHand.star);
+        const canStackFromBoard = owner === 1 && selBoard && sock && key !== this.selectedBoardKey && sock.totalStars < MAX_STACK && (selBoard.totalStars === sock.totalStars || (getDominantType(selBoard.chips) === 'mimic' && Object.keys(selBoard.chips).length === 1));
         const canEmpty = owner === 1 && selHand && !sock;
+
         ctx.fillStyle = owner === 1 ? '#0b1d33' : '#18132e';
         ctx.beginPath(); ctx.roundRect(ox + c * cs + 2.5, oy + r * cs + 2.5, cs - 5, cs - 5, 8); ctx.fill();
-        ctx.strokeStyle = canStack ? '#4ade80' : (canEmpty ? 'rgba(74,222,128,0.48)' : (owner === 1 ? 'rgba(56,189,248,0.4)' : 'rgba(168,85,247,0.36)'));
-        ctx.lineWidth = canStack ? 2.3 : 1.2; ctx.stroke();
+        ctx.strokeStyle = (canStackFromHand || canStackFromBoard) ? '#4ade80' : (canEmpty ? 'rgba(74,222,128,0.48)' : (owner === 1 ? 'rgba(56,189,248,0.4)' : 'rgba(168,85,247,0.36)'));
+        ctx.lineWidth = (canStackFromHand || canStackFromBoard) ? 2.3 : 1.2; ctx.stroke();
       }
     }
 

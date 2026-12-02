@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>STACKGRID v0.4</title>
-  <link rel="stylesheet" href="style.css?v=4" />
+  <title>STACKGRID v0.5</title>
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
   <div class="app">
@@ -12,6 +12,7 @@
       <div class="hud-l">
         <span class="badge wave" id="turnLbl">ĐỢT 1</span>
         <span class="badge hp" id="hpLbl">❤️ 100</span>
+        <span class="badge dex">5/75 CHIP</span>
       </div>
       <div class="hud-r">
         <span class="badge ap" id="apLbl">⚡ 6</span>
@@ -21,20 +22,22 @@
 
     <div class="board-wrap">
       <main id="board" class="board"></main>
+      <canvas id="fxCanvas" class="fx-canvas"></canvas>
       <div id="fxLayer" class="fx-layer"></div>
     </div>
 
     <section id="stackBar" class="stack-bar">
-      <span id="stackTxt">Xếp chồng 4 chip cùng loại để mở khóa <b>Đột Phá Tầng 4</b> (xóa giảm ST)!</span>
+      <span id="stackTxt">Gói 1 (5/75 Chip): Xếp chồng 4 chip cùng loại để kích hoạt <b>Đột Phá Tầng 4</b>!</span>
       <button id="scrapBtn" class="btn-scrap" style="display:none">♻️ Rã +1⚡</button>
     </section>
 
     <footer class="ctrl-bar">
-      <div id="logBar" class="log-bar">⚡ Bấm Tạo Chip để triệu hồi vào kho 3×5!</div>
+      <div id="logBar" class="log-bar">⚡ Sẵn sàng triệu hồi Gói 1 (5/75 Chip)!</div>
       <button id="summonBtn" class="btn-summon">🎲 Tạo Chip (1⚡)</button>
     </footer>
   </div>
-  <script src="chips-data.js?v=4"></script>
-  <script src="engine.js?v=4"></script>
+  <script src="fx-engine.js?v=5"></script>
+  <script src="chips-data.js?v=5"></script>
+  <script src="engine.js?v=5"></script>
 </body>
 </html>

@@ -1,29 +1,22 @@
-import { CHIP_TYPES, CHIP_MAP, MAX_STACK, MAX_POWER_LV, getUpgradeCost } from './chips.js?v=1';
+import { CHIP_TYPES, CHIP_MAP, MAX_STACK, MAX_POWER_LV, getUpgradeCost } from './chips.js?v=2';
 
-const GRID_COLS = 7;
+const GRID_COLS = 6;
 const GRID_ROWS = 9;
 
-// 2 nhánh đường đi tạo thành hình chữ E hoàn chỉnh:
-// Nhánh 1 (P1): Spawn (6,0) -> trái tới (1,0) -> xuống (1,4) -> phải qua hành lang giữa tới Core (6,4)
+// 2 nhánh đường đi trên bàn 6x9 tạo thành chữ E cân đối:
+// Nhánh 1 (P1): Spawn (5,0) -> trái tới (0,0) -> xuống (0,4) -> phải qua hành lang giữa tới Core (5,4)
 const PATH_P1 = [
-  { c: 6, r: 0 }, { c: 1, r: 0 }, { c: 1, r: 4 }, { c: 6, r: 4 }
+  { c: 5, r: 0 }, { c: 0, r: 0 }, { c: 0, r: 4 }, { c: 5, r: 4 }
 ];
-// Nhánh 2 (P2): Spawn (6,8) -> trái tới (1,8) -> lên (1,4) -> phải qua hành lang giữa tới Core (6,4)
+// Nhánh 2 (P2): Spawn (5,8) -> trái tới (0,8) -> lên (0,4) -> phải qua hành lang giữa tới Core (5,4)
 const PATH_P2 = [
-  { c: 6, r: 8 }, { c: 1, r: 8 }, { c: 1, r: 4 }, { c: 6, r: 4 }
+  { c: 5, r: 8 }, { c: 0, r: 8 }, { c: 0, r: 4 }, { c: 5, r: 4 }
 ];
 
-// Kiểm tra ô thuộc đường đi chữ E
-function isTrackTile(c, r) {
-  if (c >= 1 && c <= 6 && (r === 0 || r === 4 || r === 8)) return true; // 3 thanh ngang chữ E
-  if (c === 1 && r >= 0 && r <= 8) return true; // Trục dọc bên trái chữ E
-  return false;
-}
-
-// Khoang trên (rows 1..3, cols 2..6) = Bàn Chip P1 | Khoang dưới (rows 5..7, cols 2..6) = Bàn Chip P2
+// Khoang trên (cols 1..5, rows 1..3) = Bàn Chip P1 | Khoang dưới (cols 1..5, rows 5..7) = Bàn Chip P2
 function getSlotOwner(c, r) {
-  if (c >= 2 && c <= 6 && r >= 1 && r <= 3) return 1;
-  if (c >= 2 && c <= 6 && r >= 5 && r <= 7) return 2;
+  if (c >= 1 && c <= 5 && r >= 1 && r <= 3) return 1;
+  if (c >= 1 && c <= 5 && r >= 5 && r <= 7) return 2;
   return 0;
 }
 
@@ -44,7 +37,7 @@ class StackgridECoop {
     this.botTimer = 2.2;
 
     this.powerLv = { pulse: 1, frost: 1, atom: 1, coregen: 1 };
-    this.slots = new Map(); // key "c,r" -> { owner, typeId, stack, cd }
+    this.slots = new Map();
     this.enemies = [];
     this.projectiles = [];
     this.floats = [];
@@ -53,7 +46,7 @@ class StackgridECoop {
     this.selectedKey = null;
     this.dragState = null;
 
-    this.cellSize = 44;
+    this.cellSize = 52;
     this.offsetX = 0;
     this.offsetY = 0;
 
@@ -62,7 +55,6 @@ class StackgridECoop {
     this.resize();
     window.addEventListener('resize', () => this.resize());
 
-    // Cấp sẵn 2 chip khởi đầu cho P1 & P2 để nhìn rõ bàn cờ ngay khi vào
     this.spawnChipFor(1, 'pulse');
     this.spawnChipFor(2, 'frost');
 
@@ -77,7 +69,7 @@ class StackgridECoop {
     this.canvas.height = Math.round(rect.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const padX = 12, padY = 12;
+    const padX = 8, padY = 8;
     this.cellSize = Math.floor(Math.min((rect.width - padX) / GRID_COLS, (rect.height - padY) / GRID_ROWS));
     this.offsetX = Math.floor((rect.width - this.cellSize * GRID_COLS) / 2);
     this.offsetY = Math.floor((rect.height - this.cellSize * GRID_ROWS) / 2);
@@ -135,7 +127,7 @@ class StackgridECoop {
     const empties = [];
     const rStart = owner === 1 ? 1 : 5;
     for (let r = rStart; r < rStart + 3; r++) {
-      for (let c = 2; c <= 6; c++) {
+      for (let c = 1; c <= 5; c++) {
         const key = `${c},${r}`;
         if (!this.slots.has(key)) empties.push({ c, r, key });
       }
@@ -165,7 +157,6 @@ class StackgridECoop {
 
     const b = this.slots.get(keyB);
     if (!b) {
-      // Di chuyển sang ô trống của P1
       this.slots.delete(keyA);
       a.c = cb;
       a.r = rb;
@@ -174,14 +165,12 @@ class StackgridECoop {
     }
 
     if (a.typeId === b.typeId && a.stack + b.stack <= MAX_STACK) {
-      // Chồng tầng Chip (Stack Chip!)
       b.stack += a.stack;
       this.slots.delete(keyA);
       const pos = this.gridToPx(b.c, b.r);
       this.floats.push({ x: pos.x, y: pos.y - 10, txt: `STACK ×${b.stack}!`, color: '#fde047', life: 0.85 });
       this.setTip(`🔥 Đã chồng <b>${CHIP_MAP[b.typeId].name}</b> lên <b>Tầng ×${b.stack}</b>!`);
     } else {
-      // Hoán đổi vị trí 2 chip
       this.slots.delete(keyA);
       this.slots.delete(keyB);
       const tmpC = a.c, tmpR = a.r;
@@ -252,7 +241,6 @@ class StackgridECoop {
         this.tryMergeOrSwap(fromKey, `${cell.c},${cell.r}`);
         this.selectedKey = null;
       } else {
-        // Chạm nhanh: chọn chip hoặc chồng vào chip đang chọn
         if (this.selectedKey && this.selectedKey !== fromKey) {
           this.tryMergeOrSwap(this.selectedKey, fromKey);
           this.selectedKey = null;
@@ -280,7 +268,6 @@ class StackgridECoop {
     const speed = isBossWave ? 1.15 : Math.min(2.4, 1.45 + w * 0.04);
 
     for (let i = 0; i < count; i++) {
-      // Sinh song song ở cả cửa trên (P1) và cửa dưới (P2)
       this.spawnQueue.push({ branch: 1, hp, maxHp: hp, speed, isBoss: isBossWave, reward: isBossWave ? 80 : 8 });
       this.spawnQueue.push({ branch: 2, hp, maxHp: hp, speed, isBoss: isBossWave, reward: isBossWave ? 80 : 8 });
     }
@@ -293,7 +280,6 @@ class StackgridECoop {
     if (this.botTimer > 0) return;
     this.botTimer = 2.6;
 
-    // AI đồng đội P2 tự gọi chip và chồng tầng nếu có 2 chip giống nhau
     const p2Slots = Array.from(this.slots.entries()).filter(([, s]) => s.owner === 2);
     for (let i = 0; i < p2Slots.length; i++) {
       for (let j = i + 1; j < p2Slots.length; j++) {
@@ -312,7 +298,6 @@ class StackgridECoop {
   }
 
   step(dt) {
-    // 1. Điều phối Wave & Spawn quái trên chữ E
     if (this.spawnQueue.length === 0) {
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) {
@@ -342,7 +327,6 @@ class StackgridECoop {
       }
     }
 
-    // 2. Di chuyển quái theo đường chữ E
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
@@ -358,9 +342,8 @@ class StackgridECoop {
         e.r = target.r;
         e.wpIdx++;
         if (e.wpIdx >= e.path.length) {
-          // Chạm Cổng Lõi ở đầu thanh giữa chữ E
           this.lives = Math.max(0, this.lives - (e.isBoss ? 2 : 1));
-          const pos = this.gridToPx(6, 4);
+          const pos = this.gridToPx(5, 4);
           this.floats.push({ x: pos.x, y: pos.y, txt: '-1 ❤️', color: '#f43f5e', life: 0.9 });
           this.enemies.splice(i, 1);
           if (this.lives <= 0) {
@@ -382,7 +365,6 @@ class StackgridECoop {
       }
     }
 
-    // 3. Các Chip tấn công & sinh tài nguyên
     for (const slot of this.slots.values()) {
       const ch = CHIP_MAP[slot.typeId];
       const lv = this.powerLv[slot.typeId];
@@ -398,7 +380,6 @@ class StackgridECoop {
         continue;
       }
 
-      // Tìm quái tiến xa nhất trong tầm bắn
       let bestTarget = null;
       let bestProgress = -1;
       for (const e of this.enemies) {
@@ -434,7 +415,6 @@ class StackgridECoop {
       }
     }
 
-    // 4. Đạn bay & Va chạm
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       const target = this.enemies.find(e => e.id === p.targetId);
@@ -473,7 +453,6 @@ class StackgridECoop {
       }
     }
 
-    // 5. Chữ bay & Bot P2
     for (let i = this.floats.length - 1; i >= 0; i--) {
       this.floats[i].y -= 24 * dt;
       this.floats[i].life -= dt;
@@ -502,9 +481,98 @@ class StackgridECoop {
   }
 
   drawRoundRect(x, y, w, h, r) {
+    this.ctx.beginPath();
+    this.ctx.roundRect(x, y, w, h, r);
+  }
+
+  traceRoundedPoly(pts, r) {
     const ctx = this.ctx;
+    const len = pts.length;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
+    for (let i = 0; i < len; i++) {
+      const prev = pts[(i - 1 + len) % len];
+      const curr = pts[i];
+      const next = pts[(i + 1) % len];
+      const d1 = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+      const d2 = Math.hypot(next.x - curr.x, next.y - curr.y);
+      const rad = Math.min(r, d1 * 0.45, d2 * 0.45);
+      const p1x = curr.x - ((curr.x - prev.x) / d1) * rad;
+      const p1y = curr.y - ((curr.y - prev.y) / d1) * rad;
+      const p2x = curr.x + ((next.x - curr.x) / d2) * rad;
+      const p2y = curr.y + ((next.y - curr.y) / d2) * rad;
+      if (i === 0) ctx.moveTo(p1x, p1y);
+      else ctx.lineTo(p1x, p1y);
+      ctx.quadraticCurveTo(curr.x, curr.y, p2x, p2y);
+    }
+    ctx.closePath();
+  }
+
+  drawContinuousETrack() {
+    const ctx = this.ctx;
+    const ox = this.offsetX;
+    const oy = this.offsetY;
+    const cs = this.cellSize;
+    const m = 2;
+
+    // 12 đỉnh khép kín tạo thành hành lang chữ E liền mạch duy nhất
+    const ePts = [
+      { x: ox + m,          y: oy + m },
+      { x: ox + 6 * cs - m, y: oy + m },
+      { x: ox + 6 * cs - m, y: oy + 1 * cs - m },
+      { x: ox + 1 * cs - m, y: oy + 1 * cs - m },
+      { x: ox + 1 * cs - m, y: oy + 4 * cs + m },
+      { x: ox + 6 * cs - m, y: oy + 4 * cs + m },
+      { x: ox + 6 * cs - m, y: oy + 5 * cs - m },
+      { x: ox + 1 * cs - m, y: oy + 5 * cs - m },
+      { x: ox + 1 * cs - m, y: oy + 8 * cs + m },
+      { x: ox + 6 * cs - m, y: oy + 8 * cs + m },
+      { x: ox + 6 * cs - m, y: oy + 9 * cs - m },
+      { x: ox + m,          y: oy + 9 * cs - m }
+    ];
+
+    ctx.save();
+    this.traceRoundedPoly(ePts, 8);
+    ctx.fillStyle = '#0d1527';
+    ctx.fill();
+
+    // Tô nhấn nhẹ hành lang hỏa lực chung ở thanh giữa chữ E
+    ctx.save();
+    ctx.clip();
+    const midGrad = ctx.createLinearGradient(ox + cs, 0, ox + 6 * cs, 0);
+    midGrad.addColorStop(0, 'rgba(56, 189, 248, 0.04)');
+    midGrad.addColorStop(1, 'rgba(168, 85, 247, 0.16)');
+    ctx.fillStyle = midGrad;
+    ctx.fillRect(ox + cs, oy + 4 * cs + m, 5 * cs, cs - m * 2);
+
+    // Đường ray dẫn hướng mảnh chạy liền dọc lòng chữ E (không chia ô, không mũi tên)
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(ox + 5.5 * cs, oy + 0.5 * cs);
+    ctx.lineTo(ox + 0.5 * cs, oy + 0.5 * cs);
+    ctx.lineTo(ox + 0.5 * cs, oy + 8.5 * cs);
+    ctx.lineTo(ox + 5.5 * cs, oy + 8.5 * cs);
+    ctx.moveTo(ox + 0.5 * cs, oy + 4.5 * cs);
+    ctx.lineTo(ox + 5.5 * cs, oy + 4.5 * cs);
+    ctx.stroke();
+    ctx.restore();
+
+    // Viền bao liền mạch quanh toàn bộ chữ E
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.36)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    // Cổng Spawn (Trên-Phải, Dưới-Phải) & Cổng Core (Giữa-Phải)
+    const iconFont = `${Math.max(14, Math.floor(cs * 0.42))}px sans-serif`;
+    ctx.font = iconFont;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('👾', ox + 5.5 * cs, oy + 0.5 * cs);
+    ctx.fillText('👾', ox + 5.5 * cs, oy + 8.5 * cs);
+    ctx.fillText('💠', ox + 5.5 * cs, oy + 4.5 * cs);
   }
 
   render() {
@@ -512,73 +580,50 @@ class StackgridECoop {
     const cs = this.cellSize;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // 1. Vẽ nền Lưới chữ E (7x9)
+    // 1. Vẽ hành lang chữ E liền khối
+    this.drawContinuousETrack();
+
+    // 2. Vẽ 2 bàn Chip 5x3 của P1 (trên) và P2 (dưới)
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
+        const owner = getSlotOwner(c, r);
+        if (owner === 0) continue;
+
         const x = this.offsetX + c * cs;
         const y = this.offsetY + r * cs;
-        const pad = 2;
+        const pad = 2.5;
 
-        if (isTrackTile(c, r)) {
-          // Đường đi chữ E
-          const isMidShared = r === 4 && c >= 2;
-          ctx.fillStyle = isMidShared ? '#1a102e' : '#0f172a';
-          this.drawRoundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 6);
-          ctx.fill();
+        ctx.fillStyle = owner === 1 ? '#0b1d33' : '#18132e';
+        this.drawRoundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 8);
+        ctx.fill();
 
-          ctx.strokeStyle = isMidShared ? 'rgba(192,132,252,0.45)' : 'rgba(56,189,248,0.22)';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-
-          // Mũi tên hướng đi trên chữ E
-          ctx.fillStyle = isMidShared ? 'rgba(192,132,252,0.55)' : 'rgba(148,163,184,0.3)';
-          ctx.font = `bold ${Math.max(10, Math.floor(cs * 0.28))}px monospace`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          let arrow = '';
-          if (c === 6 && r === 0) arrow = '👾';
-          else if (c === 6 && r === 8) arrow = '👾';
-          else if (c === 6 && r === 4) arrow = '💠';
-          else if (r === 0 || r === 8) arrow = '←';
-          else if (r === 4) arrow = '→';
-          else if (c === 1 && r < 4) arrow = '↓';
-          else if (c === 1 && r > 4) arrow = '↑';
-          ctx.fillText(arrow, x + cs / 2, y + cs / 2);
-        } else {
-          const owner = getSlotOwner(c, r);
-          if (owner > 0) {
-            ctx.fillStyle = owner === 1 ? '#0b1d33' : '#18132e';
-            this.drawRoundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 7);
-            ctx.fill();
-
-            ctx.strokeStyle = owner === 1 ? 'rgba(56,189,248,0.4)' : 'rgba(168,85,247,0.35)';
-            ctx.lineWidth = 1.2;
-            ctx.stroke();
-          }
-        }
+        ctx.strokeStyle = owner === 1 ? 'rgba(56,189,248,0.42)' : 'rgba(168,85,247,0.38)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
       }
     }
 
-    // Nhãn khu vực P1 (Trên) & P2 (Dưới) ở cột 0 bên trái chữ E
+    // Watermark P1 / P2 cân đối ngay tâm mỗi bàn 5x3
     ctx.save();
-    ctx.font = '900 10px monospace';
+    ctx.font = `900 ${Math.floor(cs * 0.65)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillText('P1', this.offsetX + cs * 0.5, this.offsetY + cs * 2.5);
-    ctx.fillStyle = '#c084fc';
-    ctx.fillText('P2', this.offsetX + cs * 0.5, this.offsetY + cs * 6.5);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.fillText('P1', this.offsetX + 3.5 * cs, this.offsetY + 2.5 * cs);
+    ctx.fillStyle = 'rgba(192, 132, 252, 0.08)';
+    ctx.fillText('P2', this.offsetX + 3.5 * cs, this.offsetY + 6.5 * cs);
     ctx.restore();
 
-    // 2. Vẽ các Chip đang đặt trên bàn P1 & P2
+    // 3. Vẽ các Chip đang đặt trên bàn
     for (const [key, slot] of this.slots.entries()) {
       if (this.dragState && this.dragState.fromKey === key && this.dragState.moved) continue;
       this.drawChip(slot, this.offsetX + slot.c * cs, this.offsetY + slot.r * cs, key === this.selectedKey);
     }
 
-    // 3. Vẽ Quái vật trên đường chữ E
+    // 4. Vẽ Quái vật
     for (const e of this.enemies) {
       const pos = this.gridToPx(e.c, e.r);
-      const rad = cs * (e.isBoss ? 0.36 : 0.24);
+      const rad = cs * (e.isBoss ? 0.34 : 0.22);
 
       ctx.fillStyle = e.slowTimer > 0 ? '#38bdf8' : (e.isBoss ? '#f97316' : '#f43f5e');
       ctx.beginPath();
@@ -589,7 +634,6 @@ class StackgridECoop {
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // Thanh máu quái
       const bw = rad * 2.1;
       const bh = 3.5;
       const ratio = Math.max(0, e.hp / e.maxHp);
@@ -599,7 +643,7 @@ class StackgridECoop {
       ctx.fillRect(pos.x - bw / 2, pos.y - rad - 7, bw * ratio, bh);
     }
 
-    // 4. Vẽ Đạn bắn
+    // 5. Vẽ Đạn bắn
     for (const p of this.projectiles) {
       ctx.fillStyle = p.color;
       ctx.beginPath();
@@ -607,7 +651,7 @@ class StackgridECoop {
       ctx.fill();
     }
 
-    // 5. Vẽ Chip đang kéo trên ngón tay
+    // 6. Vẽ Chip đang kéo trên ngón tay
     if (this.dragState && this.dragState.moved) {
       const slot = this.slots.get(this.dragState.fromKey);
       if (slot) {
@@ -615,7 +659,7 @@ class StackgridECoop {
       }
     }
 
-    // 6. Chữ thông báo bay lên
+    // 7. Chữ thông báo bay lên
     for (const f of this.floats) {
       ctx.globalAlpha = Math.min(1, f.life * 1.5);
       ctx.fillStyle = f.color;
@@ -630,37 +674,34 @@ class StackgridECoop {
     const ctx = this.ctx;
     const cs = this.cellSize;
     const ch = CHIP_MAP[slot.typeId];
-    const pad = 4;
+    const pad = 4.5;
 
-    // Hiệu ứng xếp lớp tầng chip bên dưới
     const layers = Math.min(3, slot.stack - 1);
     for (let i = layers; i >= 1; i--) {
       ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
-      this.drawRoundRect(x + pad, y + pad + i * 2.5, cs - pad * 2, cs - pad * 2, 7);
+      this.drawRoundRect(x + pad, y + pad + i * 2.5, cs - pad * 2, cs - pad * 2, 8);
       ctx.fill();
     }
 
     ctx.fillStyle = '#132238';
-    this.drawRoundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 7);
+    this.drawRoundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 8);
     ctx.fill();
 
     ctx.strokeStyle = isSelected ? '#fde047' : ch.color;
     ctx.lineWidth = isSelected ? 2.5 : 1.6;
     ctx.stroke();
 
-    // Icon Chip
     ctx.font = `${Math.floor(cs * 0.4)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(ch.icon, x + cs / 2, y + cs * 0.46);
 
-    // Huy hiệu số tầng Stack (×1 -> ×7)
     ctx.fillStyle = '#090d16';
-    this.drawRoundRect(x + cs - 21, y + 3, 18, 12, 3);
+    this.drawRoundRect(x + cs - 23, y + 4, 19, 13, 4);
     ctx.fill();
     ctx.fillStyle = slot.stack >= 4 ? '#fde047' : '#f8fafc';
-    ctx.font = '900 9px monospace';
-    ctx.fillText(`×${slot.stack}`, x + cs - 12, y + 9.5);
+    ctx.font = '900 9.5px monospace';
+    ctx.fillText(`×${slot.stack}`, x + cs - 13.5, y + 10.5);
   }
 
   loop(now) {

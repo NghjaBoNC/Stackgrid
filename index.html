@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>STACKGRID — E-Coop TD</title>
-  <link rel="stylesheet" href="style.css?v=2" />
+  <title>STACKGRID — E-Coop v0.3</title>
+  <link rel="stylesheet" href="style.css?v=3" />
 </head>
 <body>
   <div class="app">
     <header class="hud-top">
       <div class="hud-group">
-        <span class="badge wave" id="waveLbl">🌊 WAVE 1</span>
+        <span class="badge wave" id="waveLbl">🌊 W1</span>
         <span class="badge hp" id="hpLbl">❤️ 3/3</span>
+        <span class="badge sp" id="spLbl">⚡ 100</span>
       </div>
       <div class="hud-group">
-        <span class="badge sp" id="spLbl">⚡ 100 SP</span>
-        <button id="btnBot" class="btn-mini active" title="Bật/Tắt AI Đồng đội P2">🤖 P2: ON</button>
+        <span class="badge timer" id="spawnTimerLbl">⏱️ 10.0s</span>
+        <button id="btnWiki" class="btn-mini">📖 Mốc</button>
+        <button id="btnBot" class="btn-mini active">🤖 P2</button>
       </div>
     </header>
 
@@ -23,18 +25,33 @@
       <canvas id="gameCanvas"></canvas>
     </main>
 
+    <section class="inspector-bar" id="inspectorBar">
+      Chạm chip trong khay để nâng sao/hủy • Chạm ô trên bàn để xem mốc <b>2/4/6/8/10</b>
+    </section>
+
     <footer class="hud-bottom">
-      <div class="deck-bar" id="deckBar"></div>
-      <div class="action-bar">
-        <div class="tip-txt" id="tipTxt">Kéo hoặc chạm 2 chip giống nhau để <b>Chồng Tầng (Stack)</b>!</div>
-        <button id="btnSummon" class="btn-summon">
-          <span>🎲 GỌI CHIP</span>
-          <small id="summonCostLbl">10 SP</small>
-        </button>
+      <div class="tray-head">
+        <span id="trayCountLbl">🎒 KHAY CHIP (5/15)</span>
+        <div class="tray-actions">
+          <button id="btnUpgrade" class="btn-act up" disabled>⬆️ Nâng Sao (15⚡)</button>
+          <button id="btnScrap" class="btn-act del" disabled>🗑️ Hủy (+5⚡)</button>
+        </div>
       </div>
+      <div class="hand-tray" id="handTray"></div>
     </footer>
   </div>
 
-  <script type="module" src="./src/game.js?v=2"></script>
+  <!-- Sổ tay tra cứu mốc 2/4/6/8/10 -->
+  <div id="wikiModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span>📖 SỔ TAY MỐC 2 / 4 / 6 / 8 / 10</span>
+        <button id="btnCloseWiki" class="btn-close">✕</button>
+      </div>
+      <div class="modal-body" id="wikiBody"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/game.js?v=3"></script>
 </body>
 </html>

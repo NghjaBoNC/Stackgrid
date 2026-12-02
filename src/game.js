@@ -1,19 +1,13 @@
-import { CHIP_TYPES, CHIP_MAP, MAX_STACK, MAX_POWER_LV, getUpgradeCost } from './chips.js?v=2';
+import {
+  CHIP_DEFS, CHIP_MAP, CAT_COLORS, MAX_STACK, MAX_HAND, SPAWN_INTERVAL,
+  getStarUpgradeCost, getScrapValue, rollRandomChipId, getDominantType, getActiveBreakpoints
+} from './chips.js?v=3';
 
 const GRID_COLS = 6;
 const GRID_ROWS = 9;
+const PATH_P1 = [{ c: 5, r: 0 }, { c: 0, r: 0 }, { c: 0, r: 4 }, { c: 5, r: 4 }];
+const PATH_P2 = [{ c: 5, r: 8 }, { c: 0, r: 8 }, { c: 0, r: 4 }, { c: 5, r: 4 }];
 
-// 2 nhánh đường đi trên bàn 6x9 tạo thành chữ E cân đối:
-// Nhánh 1 (P1): Spawn (5,0) -> trái tới (0,0) -> xuống (0,4) -> phải qua hành lang giữa tới Core (5,4)
-const PATH_P1 = [
-  { c: 5, r: 0 }, { c: 0, r: 0 }, { c: 0, r: 4 }, { c: 5, r: 4 }
-];
-// Nhánh 2 (P2): Spawn (5,8) -> trái tới (0,8) -> lên (0,4) -> phải qua hành lang giữa tới Core (5,4)
-const PATH_P2 = [
-  { c: 5, r: 8 }, { c: 0, r: 8 }, { c: 0, r: 4 }, { c: 5, r: 4 }
-];
-
-// Khoang trên (cols 1..5, rows 1..3) = Bàn Chip P1 | Khoang dưới (cols 1..5, rows 5..7) = Bàn Chip P2
 function getSlotOwner(c, r) {
   if (c >= 1 && c <= 5 && r >= 1 && r <= 3) return 1;
   if (c >= 1 && c <= 5 && r >= 5 && r <= 7) return 2;
@@ -24,40 +18,49 @@ class StackgridECoop {
   constructor() {
     this.canvas = document.getElementById('gameCanvas');
     this.ctx = this.canvas.getContext('2d');
-
     this.sp = 100;
-    this.summonCost = 10;
     this.lives = 3;
     this.wave = 1;
     this.waveTimer = 2.0;
     this.spawnQueue = [];
     this.spawnCd = 0;
 
-    this.botEnabled = true;
-    this.botTimer = 2.2;
+    this.hand = [];
+    this.selectedHandIdx = -1;
+    this.handTimer = SPAWN_INTERVAL;
+    this.nextUid = 1;
 
-    this.powerLv = { pulse: 1, frost: 1, atom: 1, coregen: 1 };
-    this.slots = new Map();
+    this.botEnabled = true;
+    this.botTimer = 2.8;
+
+    this.sockets = new Map();
+    this.selectedBoardKey = null;
+    this.dragHandIdx = -1;
+    this.dragPos = { x: 0, y: 0, active: false };
+
     this.enemies = [];
     this.projectiles = [];
+    this.rings = [];
     this.floats = [];
     this.nextEnemyId = 1;
-
-    this.selectedKey = null;
-    this.dragState = null;
 
     this.cellSize = 52;
     this.offsetX = 0;
     this.offsetY = 0;
 
-    this.initDeckUI();
+    this.initWiki();
     this.bindEvents();
     this.resize();
     window.addEventListener('resize', () => this.resize());
 
-    this.spawnChipFor(1, 'pulse');
-    this.spawnChipFor(2, 'frost');
+    this.addChipToHand('pulse', 1);
+    this.addChipToHand('laser', 1);
+    this.addChipToHand('orbital', 1);
+    this.addChipToHand('cryo', 1);
+    this.addChipToHand('amp', 1);
+    this.placeNewSocket(3, 5, 2, 'pulse', 1);
 
+    this.renderHandTray();
     this.lastTime = performance.now();
     requestAnimationFrame(t => this.loop(t));
   }
@@ -69,639 +72,741 @@ class StackgridECoop {
     this.canvas.height = Math.round(rect.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const padX = 8, padY = 8;
-    this.cellSize = Math.floor(Math.min((rect.width - padX) / GRID_COLS, (rect.height - padY) / GRID_ROWS));
+    this.cellSize = Math.floor(Math.min((rect.width - 8) / GRID_COLS, (rect.height - 8) / GRID_ROWS));
     this.offsetX = Math.floor((rect.width - this.cellSize * GRID_COLS) / 2);
     this.offsetY = Math.floor((rect.height - this.cellSize * GRID_ROWS) / 2);
   }
 
   gridToPx(c, r) {
-    return {
-      x: this.offsetX + (c + 0.5) * this.cellSize,
-      y: this.offsetY + (r + 0.5) * this.cellSize
-    };
+    return { x: this.offsetX + (c + 0.5) * this.cellSize, y: this.offsetY + (r + 0.5) * this.cellSize };
   }
 
   pxToGrid(px, py) {
     const c = Math.floor((px - this.offsetX) / this.cellSize);
     const r = Math.floor((py - this.offsetY) / this.cellSize);
-    if (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) return null;
-    return { c, r };
+    return (c < 0 || c >= GRID_COLS || r < 0 || r >= GRID_ROWS) ? null : { c, r };
   }
 
-  initDeckUI() {
-    const bar = document.getElementById('deckBar');
-    bar.innerHTML = CHIP_TYPES.map(ch => `
-      <div class="deck-card" id="deck_${ch.id}" data-id="${ch.id}">
-        <span class="dc-lv" id="lv_${ch.id}">Lv.1</span>
-        <span class="dc-ico">${ch.icon}</span>
-        <span class="dc-nm">${ch.name}</span>
-        <span class="dc-cost" id="cost_${ch.id}">100⚡</span>
+  initWiki() {
+    document.getElementById('wikiBody').innerHTML = CHIP_DEFS.map(ch => `
+      <div class="wiki-item">
+        <div class="wiki-title" style="color:${ch.color}">
+          <span>${ch.icon} ${ch.name}</span>
+          <span style="font-size:10px;color:${CAT_COLORS[ch.cat]}">[${ch.cat}]</span>
+        </div>
+        <div class="wiki-bp">${[2, 4, 6, 8, 10].map(m => `<div><b>Mốc ${m}:</b> ${ch.bp[m]}</div>`).join('')}</div>
       </div>
     `).join('');
-
-    bar.querySelectorAll('.deck-card').forEach(el => {
-      el.onclick = () => this.upgradeChip(el.dataset.id);
-    });
+    document.getElementById('btnWiki').onclick = () => document.getElementById('wikiModal').classList.remove('hidden');
+    document.getElementById('btnCloseWiki').onclick = () => document.getElementById('wikiModal').classList.add('hidden');
   }
 
-  upgradeChip(typeId) {
-    const lv = this.powerLv[typeId];
-    if (lv >= MAX_POWER_LV) return;
-    const cost = getUpgradeCost(lv);
-    if (this.sp < cost) {
-      this.setTip(`⚠️ Cần <b>${cost} SP</b> để nâng cấp ${CHIP_MAP[typeId].name}!`);
-      return;
-    }
-    this.sp -= cost;
-    this.powerLv[typeId] = lv + 1;
-    this.setTip(`⬆️ Đã nâng <b>${CHIP_MAP[typeId].name}</b> lên <b>Lv.${lv + 1}</b>!`);
-    this.updateHUD();
+  setInspector(html) {
+    document.getElementById('inspectorBar').innerHTML = html;
   }
 
-  setTip(html) {
-    document.getElementById('tipTxt').innerHTML = html;
-  }
-
-  spawnChipFor(owner, forcedType = null) {
-    const empties = [];
-    const rStart = owner === 1 ? 1 : 5;
-    for (let r = rStart; r < rStart + 3; r++) {
-      for (let c = 1; c <= 5; c++) {
-        const key = `${c},${r}`;
-        if (!this.slots.has(key)) empties.push({ c, r, key });
-      }
-    }
-    if (!empties.length) return false;
-
-    const pick = empties[Math.floor(Math.random() * empties.length)];
-    const type = forcedType ? CHIP_MAP[forcedType] : CHIP_TYPES[Math.floor(Math.random() * CHIP_TYPES.length)];
-    this.slots.set(pick.key, {
-      c: pick.c,
-      r: pick.r,
-      owner,
-      typeId: type.id,
-      stack: 1,
-      cd: 0.3
-    });
+  addChipToHand(typeId = null, star = 1) {
+    if (this.hand.length >= MAX_HAND) return false;
+    this.hand.push({ uid: this.nextUid++, typeId: typeId || rollRandomChipId(), star });
+    this.renderHandTray();
     return true;
   }
 
-  tryMergeOrSwap(keyA, keyB) {
-    if (keyA === keyB) return;
-    const a = this.slots.get(keyA);
-    if (!a || a.owner !== 1) return;
+  renderHandTray() {
+    const tray = document.getElementById('handTray');
+    document.getElementById('trayCountLbl').textContent = `🎒 KHAY CHIP (${this.hand.length}/${MAX_HAND})`;
+    let html = '';
+    for (let i = 0; i < MAX_HAND; i++) {
+      const item = this.hand[i];
+      if (!item) { html += `<div class="hand-slot empty"></div>`; continue; }
+      const ch = CHIP_MAP[item.typeId];
+      const sel = i === this.selectedHandIdx ? 'selected' : '';
+      html += `
+        <div class="hand-slot ${sel}" data-idx="${i}" style="border-color:${ch.color}">
+          <span class="hs-cat" style="background:${CAT_COLORS[ch.cat]}"></span>
+          <span class="hs-star">★${item.star}</span>
+          <span class="hs-ico">${ch.icon}</span>
+          <span class="hs-nm">${ch.name}</span>
+        </div>`;
+    }
+    tray.innerHTML = html;
 
-    const [cb, rb] = keyB.split(',').map(Number);
-    if (getSlotOwner(cb, rb) !== 1) return;
+    tray.querySelectorAll('.hand-slot:not(.empty)').forEach(el => {
+      const idx = Number(el.dataset.idx);
+      el.onpointerdown = e => {
+        this.selectedHandIdx = idx;
+        this.selectedBoardKey = null;
+        this.dragHandIdx = idx;
+        this.dragPos = { x: e.clientX, y: e.clientY, active: false };
+        this.renderHandTray();
+        this.inspectHandChip(idx);
+      };
+    });
+    this.updateTrayButtons();
+  }
 
-    const b = this.slots.get(keyB);
-    if (!b) {
-      this.slots.delete(keyA);
-      a.c = cb;
-      a.r = rb;
-      this.slots.set(keyB, a);
+  inspectHandChip(idx) {
+    const item = this.hand[idx];
+    if (!item) return;
+    const ch = CHIP_MAP[item.typeId];
+    const desc = item.star === 1
+      ? 'Đặt lên <b>ô trống</b> hoặc chồng lên <b>ô ★1</b>.'
+      : (ch.id === 'mimic' ? `Copy <b>${item.star} tầng</b> chip bất kỳ trên bàn!` : `Chồng lên ô đang ở <b>★${item.star}</b> để lên <b>★${item.star + 1}</b>.`);
+    this.setInspector(`${ch.icon} <b>${ch.name} (★${item.star})</b>: ${desc}`);
+  }
+
+  inspectSocket(sock) {
+    const parts = Object.entries(sock.chips).filter(([, v]) => v > 0).map(([id, cnt]) => {
+      const ch = CHIP_MAP[id];
+      const bps = getActiveBreakpoints(cnt);
+      return `${ch.icon} <b>${ch.name} ×${cnt}</b>${bps.length ? ` <span style="color:#fde047">[Mốc ${bps.join(',')}]</span>` : ''}`;
+    });
+    this.setInspector(`${sock.owner === 1 ? 'P1' : '🤝 P2'} <b>(★${sock.totalStars}/10)</b>: ${parts.join(' + ')}`);
+  }
+
+  updateTrayButtons() {
+    const btnUp = document.getElementById('btnUpgrade');
+    const btnDel = document.getElementById('btnScrap');
+    const item = this.hand[this.selectedHandIdx];
+    if (!item) {
+      btnUp.disabled = true; btnUp.textContent = '⬆️ Nâng Sao';
+      btnDel.disabled = true; btnDel.textContent = '🗑️ Hủy';
       return;
     }
-
-    if (a.typeId === b.typeId && a.stack + b.stack <= MAX_STACK) {
-      b.stack += a.stack;
-      this.slots.delete(keyA);
-      const pos = this.gridToPx(b.c, b.r);
-      this.floats.push({ x: pos.x, y: pos.y - 10, txt: `STACK ×${b.stack}!`, color: '#fde047', life: 0.85 });
-      this.setTip(`🔥 Đã chồng <b>${CHIP_MAP[b.typeId].name}</b> lên <b>Tầng ×${b.stack}</b>!`);
+    if (item.star >= MAX_STACK) {
+      btnUp.disabled = true; btnUp.textContent = '⬆️ MAX ★10';
     } else {
-      this.slots.delete(keyA);
-      this.slots.delete(keyB);
-      const tmpC = a.c, tmpR = a.r;
-      a.c = b.c; a.r = b.r;
-      b.c = tmpC; b.r = tmpR;
-      this.slots.set(keyB, a);
-      this.slots.set(keyA, b);
+      const cost = getStarUpgradeCost(item.star);
+      btnUp.disabled = this.sp < cost;
+      btnUp.textContent = `⬆️ Lên ★${item.star + 1} (${cost}⚡)`;
     }
+    btnDel.disabled = false;
+    btnDel.textContent = `🗑️ Hủy (+${getScrapValue(item.star)}⚡)`;
+  }
+  placeNewSocket(c, r, owner, typeId, count = 1) {
+    this.sockets.set(`${c},${r}`, {
+      c, r, owner, chips: { [typeId]: count }, totalStars: count,
+      bonusAtk: 0, bonusSpd: 0, bonusRange: 0, cds: {}, hitCounters: {},
+      orbAngle: 0, laserBeams: []
+    });
+  }
+
+  applyHandChipToCell(handIdx, c, r) {
+    const item = this.hand[handIdx];
+    if (!item) return false;
+    if (getSlotOwner(c, r) !== 1) {
+      this.setInspector('⚠️ Chỉ được đặt chip vào khoang <b>P1 (nửa trên)</b>!');
+      return false;
+    }
+
+    const key = `${c},${r}`;
+    const sock = this.sockets.get(key);
+    const ch = CHIP_MAP[item.typeId];
+
+    if (!sock) {
+      if (item.star !== 1 && ch.id !== 'mimic') {
+        this.setInspector(`⚠️ Chip <b>★${item.star}</b> chỉ chồng lên ô <b>★${item.star}</b> (ô trống cần ★1)!`);
+        return false;
+      }
+      this.placeNewSocket(c, r, 1, item.typeId, item.star);
+      this.hand.splice(handIdx, 1);
+      this.selectedHandIdx = -1;
+      this.renderHandTray();
+      this.inspectSocket(this.sockets.get(key));
+      return true;
+    }
+
+    if (ch.id === 'mimic') {
+      const targetType = getDominantType(sock.chips);
+      if (!targetType || targetType === 'mimic') {
+        this.setInspector('⚠️ Không thể sao chép ô trống hoặc ô chỉ có Sao Chép!');
+        return false;
+      }
+      const mStar = item.star;
+      const pos = this.gridToPx(c, r);
+      if (mStar >= 10) {
+        sock.chips = { [targetType]: 10 };
+        sock.totalStars = 10;
+        this.sp += 75;
+        this.floats.push({ x: pos.x, y: pos.y - 10, txt: 'APEX ★10!', color: '#c084fc', life: 1.0 });
+      } else {
+        const addable = Math.min(mStar, MAX_STACK - sock.totalStars);
+        if (addable <= 0) { this.setInspector('⚠️ Ô này đã đạt tối đa <b>10/10 tầng</b>!'); return false; }
+        sock.chips[targetType] = (sock.chips[targetType] || 0) + addable;
+        sock.totalStars += addable;
+        if (mStar >= 2) sock.bonusRange += 0.10;
+        if (mStar >= 4) sock.bonusAtk += 0.15;
+        if (mStar >= 6) this.addChipToHand(targetType, 1);
+        if (mStar >= 8) sock.bonusSpd += 0.20;
+        this.floats.push({ x: pos.x, y: pos.y - 10, txt: `COPY +${addable}!`, color: '#c084fc', life: 0.9 });
+      }
+      this.hand.splice(handIdx, 1);
+      this.selectedHandIdx = -1;
+      this.renderHandTray();
+      this.inspectSocket(sock);
+      return true;
+    }
+
+    if (sock.totalStars >= MAX_STACK) {
+      this.setInspector('⚠️ Ô này đã đầy tối đa <b>10 tầng (★10)</b>!');
+      return false;
+    }
+    if (item.star !== sock.totalStars) {
+      this.setInspector(`⚠️ Ô này đang ở <b>★${sock.totalStars}</b>! Nâng chip trên tay lên <b>★${sock.totalStars}</b> rồi chồng vào.`);
+      return false;
+    }
+
+    sock.chips[item.typeId] = (sock.chips[item.typeId] || 0) + 1;
+    sock.totalStars += 1;
+    const pos = this.gridToPx(c, r);
+    const newCnt = sock.chips[item.typeId];
+    const hitBp = [2, 4, 6, 8, 10].includes(newCnt);
+    this.floats.push({
+      x: pos.x, y: pos.y - 10,
+      txt: hitBp ? `MỐC ${newCnt}! ★${sock.totalStars}` : `★${sock.totalStars}`,
+      color: hitBp ? '#fde047' : '#38bdf8', life: 0.9
+    });
+
+    this.hand.splice(handIdx, 1);
+    this.selectedHandIdx = -1;
+    this.renderHandTray();
+    this.inspectSocket(sock);
+    return true;
   }
 
   bindEvents() {
-    document.getElementById('btnSummon').onclick = () => {
-      if (this.sp < this.summonCost) {
-        this.setTip('⚠️ Không đủ SP! Hạ quái trên đường chữ E để nhận SP.');
-        return;
-      }
-      if (!this.spawnChipFor(1)) {
-        this.setTip('⚠️ Bàn P1 đã đầy! Hãy chồng các chip cùng loại lại.');
-        return;
-      }
-      this.sp -= this.summonCost;
-      this.summonCost += 10;
-      this.updateHUD();
+    document.getElementById('btnUpgrade').onclick = () => {
+      const item = this.hand[this.selectedHandIdx];
+      if (!item || item.star >= MAX_STACK) return;
+      const cost = getStarUpgradeCost(item.star);
+      if (this.sp < cost) return;
+      this.sp -= cost;
+      item.star += 1;
+      this.renderHandTray();
+      this.inspectHandChip(this.selectedHandIdx);
+    };
+
+    document.getElementById('btnScrap').onclick = () => {
+      const item = this.hand[this.selectedHandIdx];
+      if (!item) return;
+      const gain = getScrapValue(item.star);
+      this.sp += gain;
+      this.hand.splice(this.selectedHandIdx, 1);
+      this.selectedHandIdx = -1;
+      this.renderHandTray();
+      this.setInspector(`🗑️ Đã tiêu hủy chip và thu hồi <b>+${gain} SP</b>.`);
     };
 
     const btnBot = document.getElementById('btnBot');
     btnBot.onclick = () => {
       this.botEnabled = !this.botEnabled;
-      btnBot.textContent = `🤖 P2: ${this.botEnabled ? 'ON' : 'OFF'}`;
       btnBot.classList.toggle('active', this.botEnabled);
     };
+
+    window.addEventListener('pointermove', e => {
+      if (this.dragHandIdx < 0) return;
+      if (Math.hypot(e.clientX - this.dragPos.x, e.clientY - this.dragPos.y) > 8) this.dragPos.active = true;
+      this.dragPos.x = e.clientX;
+      this.dragPos.y = e.clientY;
+    });
+
+    window.addEventListener('pointerup', e => {
+      if (this.dragHandIdx < 0) return;
+      if (this.dragPos.active) {
+        const rect = this.canvas.getBoundingClientRect();
+        const cell = this.pxToGrid(e.clientX - rect.left, e.clientY - rect.top);
+        if (cell) this.applyHandChipToCell(this.dragHandIdx, cell.c, cell.r);
+      }
+      this.dragHandIdx = -1;
+      this.dragPos.active = false;
+    });
 
     this.canvas.addEventListener('pointerdown', e => {
       const rect = this.canvas.getBoundingClientRect();
       const cell = this.pxToGrid(e.clientX - rect.left, e.clientY - rect.top);
       if (!cell) return;
-      const key = `${cell.c},${cell.r}`;
-      const slot = this.slots.get(key);
-
-      if (slot && slot.owner === 1) {
-        this.dragState = {
-          fromKey: key,
-          x: e.clientX - rect.left,
-          y: e.clientY - rect.top,
-          moved: false
-        };
-      } else if (slot && slot.owner === 2) {
-        const ch = CHIP_MAP[slot.typeId];
-        this.setTip(`🤝 Đồng đội P2: <b>${ch.name} ×${slot.stack}</b> (${ch.desc})`);
+      if (this.selectedHandIdx >= 0 && getSlotOwner(cell.c, cell.r) === 1) {
+        this.applyHandChipToCell(this.selectedHandIdx, cell.c, cell.r);
+        return;
       }
+      const key = `${cell.c},${cell.r}`;
+      const sock = this.sockets.get(key);
+      this.selectedBoardKey = sock ? key : null;
+      if (sock) this.inspectSocket(sock);
     });
+  }
 
-    this.canvas.addEventListener('pointermove', e => {
-      if (!this.dragState) return;
-      const rect = this.canvas.getBoundingClientRect();
-      this.dragState.x = e.clientX - rect.left;
-      this.dragState.y = e.clientY - rect.top;
-      this.dragState.moved = true;
-    });
+  getSocketModifiers(sock) {
+    let atkMult = 1 + sock.bonusAtk, spdMult = 1 + sock.bonusSpd, rangeAdd = sock.bonusRange;
+    let critRate = 0.05, critDmg = 1.5, trueDmgRatio = 0, bossDmgMult = 1;
+    let doubleShotChance = 0, critChain = false, critArmorShred = false, critSplashSp = false;
 
-    const endDrag = e => {
-      if (!this.dragState) return;
-      const rect = this.canvas.getBoundingClientRect();
-      const cell = this.pxToGrid(e.clientX - rect.left, e.clientY - rect.top);
-      const fromKey = this.dragState.fromKey;
+    for (const other of this.sockets.values()) {
+      if (other.owner !== sock.owner) continue;
+      const dc = Math.abs(other.c - sock.c), dr = Math.abs(other.r - sock.r);
+      const isAdj = (dc === 0 && dr === 0) || (dc + dr === 1);
+      const isDiag = (dc === 1 && dr === 1);
 
-      if (this.dragState.moved && cell) {
-        this.tryMergeOrSwap(fromKey, `${cell.c},${cell.r}`);
-        this.selectedKey = null;
-      } else {
-        if (this.selectedKey && this.selectedKey !== fromKey) {
-          this.tryMergeOrSwap(this.selectedKey, fromKey);
-          this.selectedKey = null;
-        } else {
-          this.selectedKey = this.selectedKey === fromKey ? null : fromKey;
-          const s = this.slots.get(fromKey);
-          if (s) {
-            const ch = CHIP_MAP[s.typeId];
-            this.setTip(`${ch.icon} <b>${ch.name} (×${s.stack})</b>: ${ch.desc}`);
-          }
+      const amp = other.chips.amp || 0;
+      if (amp > 0 && (isAdj || (amp >= 6 && isDiag))) {
+        atkMult += amp >= 10 ? 1.4 : (amp >= 8 ? 0.95 : (amp >= 6 ? 0.65 : (amp >= 4 ? 0.4 : (amp >= 2 ? 0.2 : 0.1))));
+        if (amp >= 10) trueDmgRatio = Math.max(trueDmgRatio, 0.25);
+        if (amp >= 4) bossDmgMult += 0.15;
+      }
+      const ovd = other.chips.overdrive || 0;
+      if (ovd > 0 && isAdj) {
+        spdMult += ovd >= 10 ? 1.15 : (ovd >= 8 ? 0.8 : (ovd >= 6 ? 0.55 : (ovd >= 4 ? 0.35 : (ovd >= 2 ? 0.18 : 0.09))));
+        if (ovd >= 6) doubleShotChance = Math.max(doubleShotChance, 0.15);
+      }
+      const pri = other.chips.prism || 0;
+      if (pri > 0 && isAdj) {
+        if (pri >= 10) { critRate += 0.75; critDmg += 2.2; critSplashSp = true; }
+        else if (pri >= 8) { critRate += 0.58; critDmg += 1.5; }
+        else if (pri >= 6) { critRate += 0.42; critDmg += 1.0; critArmorShred = true; }
+        else if (pri >= 4) { critRate += 0.28; critDmg += 0.6; critChain = true; }
+        else if (pri >= 2) { critRate += 0.15; critDmg += 0.3; }
+        else { critRate += 0.08; critDmg += 0.15; }
+      }
+    }
+    return { atkMult, spdMult, rangeAdd, critRate, critDmg, trueDmgRatio, bossDmgMult, doubleShotChance, critChain, critArmorShred, critSplashSp };
+  }
+
+  dealDamage(target, rawDmg, mods, opts = {}) {
+    if (!target || target.hp <= 0) return;
+    let dmg = rawDmg * mods.atkMult * (target.isBoss ? mods.bossDmgMult : 1);
+    if (target.vulnTimer > 0) dmg *= 1.15;
+    if (target.meltTimer > 0) dmg *= 1.20;
+
+    let isCrit = Math.random() < mods.critRate;
+    if (isCrit) {
+      const superCrit = mods.critRate > 1.0 && Math.random() < (mods.critRate - 1.0);
+      dmg *= superCrit ? (mods.critDmg * 1.5) : mods.critDmg;
+    }
+
+    const armor = opts.trueDmg ? 0 : Math.max(0, target.armor * (1 - (opts.armorPen || 0)) * (target.shredTimer > 0 ? 0.9 : 1));
+    const effective = dmg * (1 - Math.min(0.65, armor * (1 - mods.trueDmgRatio)));
+    target.hp -= Math.max(1, Math.round(effective));
+
+    if (isCrit) {
+      if (mods.critArmorShred) target.shredTimer = 2.0;
+      if (mods.critChain) {
+        const near = this.enemies.find(e => e.id !== target.id && Math.hypot(e.c - target.c, e.r - target.r) <= 1.2);
+        if (near) near.hp -= Math.round(effective * 0.35);
+      }
+      if (mods.critSplashSp && Math.random() < 0.25) this.sp += 1;
+    }
+    if (opts.shatterExecute && !target.isBoss && target.freezeTimer > 0 && target.hp > 0 && target.hp / target.maxHp <= 0.15) target.hp = 0;
+    if (target.hp <= 0) this.onEnemyKilled(target);
+  }
+
+  onEnemyKilled(target) {
+    if (target.dead) return;
+    target.dead = true;
+    this.sp += target.reward;
+    const pos = this.gridToPx(target.c, target.r);
+    this.floats.push({ x: pos.x, y: pos.y, txt: `+${target.reward}⚡`, color: '#38bdf8', life: 0.65 });
+    if (target.radSpread && target.radStacks > 0) {
+      for (const e of this.enemies) {
+        if (!e.dead && e.id !== target.id && Math.hypot(e.c - target.c, e.r - target.r) <= 1.3) {
+          e.radStacks = Math.min(5, (e.radStacks || 0) + target.radStacks);
+          e.radTimer = 3.0;
         }
       }
-      this.dragState = null;
-    };
-
-    this.canvas.addEventListener('pointerup', endDrag);
-    this.canvas.addEventListener('pointercancel', () => { this.dragState = null; });
+    }
+    this.enemies = this.enemies.filter(e => !e.dead);
   }
 
   queueWave() {
-    const w = this.wave;
-    const isBossWave = w % 5 === 0;
-    const count = isBossWave ? 1 : 5 + w * 2;
-    const hp = isBossWave ? (650 + w * 320) : (65 + w * 26);
-    const speed = isBossWave ? 1.15 : Math.min(2.4, 1.45 + w * 0.04);
-
+    const w = this.wave, isBoss = w % 5 === 0, count = isBoss ? 1 : 5 + w * 2;
+    const hp = isBoss ? (850 + w * 420) : (75 + w * 32);
+    const speed = isBoss ? 1.1 : Math.min(2.35, 1.45 + w * 0.04);
+    const armor = Math.min(0.45, Math.max(0, (w - 2) * 0.025));
     for (let i = 0; i < count; i++) {
-      this.spawnQueue.push({ branch: 1, hp, maxHp: hp, speed, isBoss: isBossWave, reward: isBossWave ? 80 : 8 });
-      this.spawnQueue.push({ branch: 2, hp, maxHp: hp, speed, isBoss: isBossWave, reward: isBossWave ? 80 : 8 });
+      this.spawnQueue.push({ branch: 1, hp, maxHp: hp, speed, armor, isBoss, reward: isBoss ? 90 : 9 });
+      this.spawnQueue.push({ branch: 2, hp, maxHp: hp, speed, armor, isBoss, reward: isBoss ? 90 : 9 });
     }
     this.wave++;
   }
 
   stepBot(dt) {
-    if (!this.botEnabled) return;
-    this.botTimer -= dt;
-    if (this.botTimer > 0) return;
-    this.botTimer = 2.6;
-
-    const p2Slots = Array.from(this.slots.entries()).filter(([, s]) => s.owner === 2);
-    for (let i = 0; i < p2Slots.length; i++) {
-      for (let j = i + 1; j < p2Slots.length; j++) {
-        const [kA, sA] = p2Slots[i];
-        const [kB, sB] = p2Slots[j];
-        if (sA.typeId === sB.typeId && sA.stack + sB.stack <= MAX_STACK) {
-          sB.stack += sA.stack;
-          this.slots.delete(kA);
-          const pos = this.gridToPx(sB.c, sB.r);
-          this.floats.push({ x: pos.x, y: pos.y - 8, txt: `P2 ×${sB.stack}`, color: '#c084fc', life: 0.7 });
-          return;
-        }
+    if (!this.botEnabled || (this.botTimer -= dt) > 0) return;
+    this.botTimer = 3.2;
+    const p2Socks = Array.from(this.sockets.values()).filter(s => s.owner === 2);
+    const upgradable = p2Socks.filter(s => s.totalStars < MAX_STACK);
+    if (upgradable.length > 0 && (p2Socks.length >= 9 || Math.random() < 0.65)) {
+      const t = upgradable[Math.floor(Math.random() * upgradable.length)];
+      const addType = Math.random() < 0.75 ? getDominantType(t.chips) : rollRandomChipId();
+      if (addType !== 'mimic') {
+        t.chips[addType] = (t.chips[addType] || 0) + 1;
+        t.totalStars += 1;
+        const pos = this.gridToPx(t.c, t.r);
+        this.floats.push({ x: pos.x, y: pos.y - 8, txt: `P2 ★${t.totalStars}`, color: '#c084fc', life: 0.7 });
+        return;
       }
     }
-    if (p2Slots.length < 13) this.spawnChipFor(2);
+    if (p2Socks.length < 13) {
+      const empties = [];
+      for (let r = 5; r <= 7; r++) for (let c = 1; c <= 5; c++) if (!this.sockets.has(`${c},${r}`)) empties.push({ c, r });
+      if (empties.length) {
+        const pick = empties[Math.floor(Math.random() * empties.length)];
+        let id = rollRandomChipId();
+        this.placeNewSocket(pick.c, pick.r, 2, id === 'mimic' ? 'pulse' : id, 1);
+      }
+    }
   }
-
   step(dt) {
+    if (this.hand.length < MAX_HAND) {
+      if ((this.handTimer -= dt) <= 0) { this.addChipToHand(null, 1); this.handTimer = SPAWN_INTERVAL; }
+    } else this.handTimer = SPAWN_INTERVAL;
+
     if (this.spawnQueue.length === 0) {
-      this.waveTimer -= dt;
-      if (this.waveTimer <= 0) {
-        this.queueWave();
-        this.waveTimer = 9.0;
-      }
-    } else {
-      this.spawnCd -= dt;
-      if (this.spawnCd <= 0) {
-        const spec = this.spawnQueue.shift();
-        const path = spec.branch === 1 ? PATH_P1 : PATH_P2;
-        this.enemies.push({
-          id: this.nextEnemyId++,
-          path,
-          wpIdx: 1,
-          c: path[0].c,
-          r: path[0].r,
-          hp: spec.hp,
-          maxHp: spec.maxHp,
-          speed: spec.speed,
-          isBoss: spec.isBoss,
-          reward: spec.reward,
-          slowTimer: 0,
-          slowFactor: 0
-        });
-        this.spawnCd = 0.55;
-      }
+      if ((this.waveTimer -= dt) <= 0) { this.queueWave(); this.waveTimer = 9.0; }
+    } else if ((this.spawnCd -= dt) <= 0) {
+      const sp = this.spawnQueue.shift();
+      const path = sp.branch === 1 ? PATH_P1 : PATH_P2;
+      this.enemies.push({
+        id: this.nextEnemyId++, path, wpIdx: 1, c: path[0].c, r: path[0].r,
+        hp: sp.hp, maxHp: sp.maxHp, speed: sp.speed, armor: sp.armor, isBoss: sp.isBoss, reward: sp.reward,
+        slowTimer: 0, slowFactor: 0, freezeTimer: 0, stunTimer: 0, vulnTimer: 0, meltTimer: 0, shredTimer: 0,
+        burnTimer: 0, burnDps: 0, radTimer: 0, radStacks: 0, radTrue: false, radSpread: false, tickAccum: 0
+      });
+      this.spawnCd = 0.55;
     }
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
-      const effSpeed = e.speed * (e.slowTimer > 0 ? (1 - e.slowFactor) : 1);
+      if (e.dead) continue;
+      e.slowTimer = Math.max(0, e.slowTimer - dt);
+      e.freezeTimer = Math.max(0, e.freezeTimer - dt);
+      e.stunTimer = Math.max(0, e.stunTimer - dt);
+      e.vulnTimer = Math.max(0, e.vulnTimer - dt);
+      e.meltTimer = Math.max(0, e.meltTimer - dt);
+      e.shredTimer = Math.max(0, e.shredTimer - dt);
 
+      if ((e.tickAccum += dt) >= 0.5) {
+        e.tickAccum -= 0.5;
+        if (e.burnTimer > 0) { e.burnTimer -= 0.5; e.hp -= Math.round(e.burnDps * 0.5); }
+        if (e.radTimer > 0 && e.radStacks > 0) {
+          e.radTimer -= 0.5;
+          e.hp -= Math.max(1, Math.round(e.hp * 0.015 * e.radStacks * 0.5 * (e.radTrue ? 1 : 1 - e.armor)));
+        }
+        if (e.hp <= 0) { this.onEnemyKilled(e); continue; }
+      }
+      if (e.freezeTimer > 0 || e.stunTimer > 0) continue;
+
+      const effSpd = e.speed * (e.slowTimer > 0 ? 1 - e.slowFactor : 1);
       const target = e.path[e.wpIdx];
-      const dx = target.c - e.c;
-      const dr = target.r - e.r;
-      const dist = Math.hypot(dx, dr);
-
-      if (dist <= effSpeed * dt) {
-        e.c = target.c;
-        e.r = target.r;
-        e.wpIdx++;
-        if (e.wpIdx >= e.path.length) {
+      const dx = target.c - e.c, dr = target.r - e.r, dist = Math.hypot(dx, dr);
+      if (dist <= effSpd * dt) {
+        e.c = target.c; e.r = target.r;
+        if (++e.wpIdx >= e.path.length) {
           this.lives = Math.max(0, this.lives - (e.isBoss ? 2 : 1));
           const pos = this.gridToPx(5, 4);
           this.floats.push({ x: pos.x, y: pos.y, txt: '-1 ❤️', color: '#f43f5e', life: 0.9 });
           this.enemies.splice(i, 1);
           if (this.lives <= 0) {
-            this.lives = 3;
-            this.wave = 1;
-            this.sp = 100;
-            this.summonCost = 10;
-            this.enemies = [];
-            this.slots.clear();
-            this.spawnChipFor(1, 'pulse');
-            this.spawnChipFor(2, 'frost');
-            this.setTip('💥 Cổng Lõi thất thủ! Trận đấu đã được khởi động lại.');
+            this.lives = 3; this.wave = 1; this.sp = 100; this.enemies = []; this.sockets.clear(); this.hand = [];
+            ['pulse', 'laser', 'orbital', 'cryo'].forEach(id => this.addChipToHand(id, 1));
+            this.placeNewSocket(3, 5, 2, 'pulse', 1);
+            this.renderHandTray();
+            this.setInspector('💥 Cổng Lõi thất thủ! Trận đấu đã khởi động lại.');
           }
           continue;
         }
-      } else {
-        e.c += (dx / dist) * effSpeed * dt;
-        e.r += (dr / dist) * effSpeed * dt;
-      }
+      } else { e.c += (dx / dist) * effSpd * dt; e.r += (dr / dist) * effSpd * dt; }
     }
 
-    for (const slot of this.slots.values()) {
-      const ch = CHIP_MAP[slot.typeId];
-      const lv = this.powerLv[slot.typeId];
-      slot.cd -= dt;
-      if (slot.cd > 0) continue;
-
-      if (ch.id === 'coregen') {
-        slot.cd = Math.max(0.6, ch.baseCd - slot.stack * 0.08);
-        const gain = ch.spBase * slot.stack + (lv - 1) * 3;
-        this.sp += gain;
-        const pos = this.gridToPx(slot.c, slot.r);
-        this.floats.push({ x: pos.x, y: pos.y - 8, txt: `+${gain}⚡`, color: '#fde047', life: 0.65 });
-        continue;
-      }
-
-      let bestTarget = null;
-      let bestProgress = -1;
-      for (const e of this.enemies) {
-        const d = Math.hypot(e.c - slot.c, e.r - slot.r);
-        if (d <= ch.range) {
-          const prog = e.wpIdx * 10 - Math.hypot(e.path[e.wpIdx]?.c - e.c || 0, e.path[e.wpIdx]?.r - e.r || 0);
-          if (prog > bestProgress) {
-            bestProgress = prog;
-            bestTarget = e;
-          }
-        }
-      }
-
-      if (bestTarget) {
-        slot.cd = Math.max(0.16, ch.baseCd / (1 + (slot.stack - 1) * 0.35));
-        const baseDmg = ch.baseDmg + (lv - 1) * ch.dmgPerLv;
-        const totalDmg = Math.round(baseDmg * (1 + (slot.stack - 1) * 0.45));
-
-        const src = this.gridToPx(slot.c, slot.r);
-        this.projectiles.push({
-          x: src.x,
-          y: src.y,
-          targetId: bestTarget.id,
-          tx: this.gridToPx(bestTarget.c, bestTarget.r).x,
-          ty: this.gridToPx(bestTarget.c, bestTarget.r).y,
-          color: ch.color,
-          dmg: totalDmg,
-          typeId: ch.id,
-          stack: slot.stack,
-          lv,
-          speed: 440
-        });
-      }
-    }
+    for (const sock of this.sockets.values()) this.stepSocketCombat(sock, this.getSocketModifiers(sock), dt);
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
-      const target = this.enemies.find(e => e.id === p.targetId);
-      if (target) {
-        const pos = this.gridToPx(target.c, target.r);
-        p.tx = pos.x;
-        p.ty = pos.y;
-      }
-      const dx = p.tx - p.x;
-      const dy = p.ty - p.y;
-      const dist = Math.hypot(dx, dy);
-
-      if (dist <= p.speed * dt) {
-        if (target) {
-          let finalDmg = p.dmg;
-          if (p.typeId === 'atom') {
-            const pct = CHIP_MAP.atom.pctHpBase * (1 + (p.stack - 1) * 0.25 + (p.lv - 1) * 0.15);
-            finalDmg += Math.round(target.hp * pct);
-          } else if (p.typeId === 'frost') {
-            target.slowTimer = 2.0;
-            target.slowFactor = Math.min(0.65, CHIP_MAP.frost.slowBase + p.stack * 0.06 + p.lv * 0.03);
-          }
-
-          target.hp -= finalDmg;
-          if (target.hp <= 0) {
-            this.sp += target.reward;
-            const pos = this.gridToPx(target.c, target.r);
-            this.floats.push({ x: pos.x, y: pos.y, txt: `+${target.reward}⚡`, color: '#38bdf8', life: 0.65 });
-            this.enemies = this.enemies.filter(e => e.id !== target.id);
-          }
-        }
-        this.projectiles.splice(i, 1);
-      } else {
-        p.x += (dx / dist) * p.speed * dt;
-        p.y += (dy / dist) * p.speed * dt;
-      }
+      const t = this.enemies.find(e => !e.dead && e.id === p.targetId);
+      if (t) { const pos = this.gridToPx(t.c, t.r); p.tx = pos.x; p.ty = pos.y; }
+      const dx = p.tx - p.x, dy = p.ty - p.y, dist = Math.hypot(dx, dy);
+      if (dist <= p.speed * dt) { if (t) this.onProjectileHit(p, t); this.projectiles.splice(i, 1); }
+      else { p.x += (dx / dist) * p.speed * dt; p.y += (dy / dist) * p.speed * dt; }
     }
 
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      this.rings[i].r += this.rings[i].maxR * 2.5 * dt;
+      if ((this.rings[i].life -= dt) <= 0) this.rings.splice(i, 1);
+    }
     for (let i = this.floats.length - 1; i >= 0; i--) {
-      this.floats[i].y -= 24 * dt;
-      this.floats[i].life -= dt;
-      if (this.floats[i].life <= 0) this.floats.splice(i, 1);
+      this.floats[i].y -= 22 * dt;
+      if ((this.floats[i].life -= dt) <= 0) this.floats.splice(i, 1);
     }
-
     this.stepBot(dt);
     this.updateHUD();
   }
 
+  findTargetsInRange(sock, range, limit = 1) {
+    const list = [];
+    for (const e of this.enemies) {
+      if (!e.dead && Math.hypot(e.c - sock.c, e.r - sock.r) <= range) {
+        const prog = e.wpIdx * 10 - Math.hypot((e.path[e.wpIdx]?.c ?? e.c) - e.c, (e.path[e.wpIdx]?.r ?? e.r) - e.r);
+        list.push({ e, prog });
+      }
+    }
+    list.sort((a, b) => b.prog - a.prog);
+    return list.slice(0, limit).map(x => x.e);
+  }
+
+  stepSocketCombat(sock, mods, dt) {
+    const src = this.gridToPx(sock.c, sock.r);
+    const pulseCnt = sock.chips.pulse || 0;
+    if (pulseCnt > 0 && (sock.cds.pulse = (sock.cds.pulse || 0) - dt * mods.spdMult) <= 0) {
+      const targets = this.findTargetsInRange(sock, CHIP_MAP.pulse.range + mods.rangeAdd, 1);
+      if (targets.length) {
+        sock.cds.pulse = Math.max(0.14, CHIP_MAP.pulse.baseCd / (1 + (pulseCnt - 1) * 0.22));
+        sock.hitCounters.pulseShot = (sock.hitCounters.pulseShot || 0) + 1;
+        const barrels = pulseCnt >= 10 ? 4 : (pulseCnt >= 6 ? 3 : (pulseCnt >= 2 ? 2 : 1));
+        const bMult = [1, 1, 0.65, 0.55, 0.52][barrels];
+        const dmg = CHIP_MAP.pulse.baseDmg * (1 + (pulseCnt - 1) * 0.35) * bMult;
+        const isPierce = pulseCnt >= 4 && sock.hitCounters.pulseShot % 4 === 0;
+        const bounces = pulseCnt >= 10 ? 3 : (pulseCnt >= 6 ? 1 : 0);
+        const shots = Math.random() < mods.doubleShotChance ? barrels * 2 : barrels;
+        for (let b = 0; b < shots; b++) {
+          this.projectiles.push({
+            x: src.x + (b - (shots - 1) / 2) * 5, y: src.y, targetId: targets[0].id,
+            tx: this.gridToPx(targets[0].c, targets[0].r).x, ty: this.gridToPx(targets[0].c, targets[0].r).y,
+            color: isPierce ? '#fde047' : '#38bdf8', typeId: 'pulse', dmg, mods,
+            isPierce, bounces, armorPen: pulseCnt >= 10 ? 0.3 : 0, speed: 460
+          });
+        }
+      }
+    }
+
+    const laserCnt = sock.chips.laser || 0;
+    if (laserCnt > 0) {
+      const beams = laserCnt >= 8 ? 5 : (laserCnt >= 6 ? 4 : (laserCnt >= 4 ? 3 : (laserCnt >= 2 ? 2 : 1)));
+      const targets = this.findTargetsInRange(sock, CHIP_MAP.laser.range + mods.rangeAdd, beams);
+      sock.laserBeams = targets;
+      if (targets.length && (sock.cds.laser = (sock.cds.laser || 0) - dt) <= 0) {
+        sock.cds.laser = laserCnt >= 10 ? 0.125 : 0.25 / mods.spdMult;
+        const tickDmg = CHIP_MAP.laser.baseDmg * (1 + (laserCnt - 1) * 0.38);
+        for (const t of targets) {
+          if (laserCnt >= 4) t.meltTimer = 1.5;
+          const prevHp = t.hp;
+          this.dealDamage(t, tickDmg, mods);
+          if (laserCnt >= 6) for (const n of this.enemies) if (!n.dead && n.id !== t.id && Math.hypot(n.c - t.c, n.r - t.r) <= 0.75) this.dealDamage(n, tickDmg * 0.4, mods);
+          if (laserCnt >= 10 && prevHp > 0 && t.dead) {
+            const tp = this.gridToPx(t.c, t.r);
+            this.rings.push({ x: tp.x, y: tp.y, r: 4, maxR: this.cellSize * 1.1, color: '#fb7185', life: 0.3 });
+          }
+        }
+      }
+    } else sock.laserBeams = [];
+
+    const orbCnt = sock.chips.orbital || 0;
+    if (orbCnt > 0) {
+      const spinSpd = (2.4 + orbCnt * 0.22) * (orbCnt >= 2 ? 1.2 : 1) * mods.spdMult;
+      const prevRot = Math.floor(sock.orbAngle / (Math.PI * 2));
+      sock.orbAngle += spinSpd * dt;
+      const curRot = Math.floor(sock.orbAngle / (Math.PI * 2));
+      const baseR = CHIP_MAP.orbital.range + (orbCnt >= 2 ? 0.45 : 0) + mods.rangeAdd * 0.5;
+      if (orbCnt >= 6 && curRot > prevRot && curRot % 3 === 0) {
+        this.rings.push({ x: src.x, y: src.y, r: 8, maxR: baseR * this.cellSize * 1.25, color: '#fb923c', life: 0.35 });
+        for (const e of this.enemies) if (!e.dead && Math.hypot(e.c - sock.c, e.r - sock.r) <= baseR + 0.6) this.dealDamage(e, CHIP_MAP.orbital.baseDmg * 1.6, mods);
+      }
+      if ((sock.cds.orbital = (sock.cds.orbital || 0) - dt) <= 0) {
+        sock.cds.orbital = 0.22;
+        const orbDmg = CHIP_MAP.orbital.baseDmg * (1 + (orbCnt - 1) * 0.32);
+        for (let k = 0; k < orbCnt; k++) {
+          const isOuter = orbCnt >= 8 && k % 2 === 1;
+          const rTiles = isOuter ? baseR + 0.38 : baseR;
+          const ang = sock.orbAngle * (isOuter ? -1 : 1) + (k * Math.PI * 2) / orbCnt;
+          const oc = sock.c + Math.cos(ang) * rTiles, or = sock.r + Math.sin(ang) * rTiles;
+          for (const e of this.enemies) {
+            if (!e.dead && Math.hypot(e.c - oc, e.r - or) <= 0.46) {
+              this.dealDamage(e, orbDmg, mods);
+              if (orbCnt >= 4) { e.burnTimer = 2.0; e.burnDps = 18 + orbCnt * 4; }
+              if (orbCnt >= 10 && Math.random() < 0.2) this.sp += 1;
+            }
+          }
+        }
+      }
+    }
+
+    const atomCnt = sock.chips.atom || 0;
+    if (atomCnt > 0 && (sock.cds.atom = (sock.cds.atom || 0) - dt * mods.spdMult) <= 0) {
+      const targets = this.findTargetsInRange(sock, CHIP_MAP.atom.range + mods.rangeAdd, 1);
+      if (targets.length) {
+        sock.cds.atom = Math.max(0.28, CHIP_MAP.atom.baseCd / (1 + (atomCnt - 1) * 0.16));
+        this.projectiles.push({
+          x: src.x, y: src.y, targetId: targets[0].id,
+          tx: this.gridToPx(targets[0].c, targets[0].r).x, ty: this.gridToPx(targets[0].c, targets[0].r).y,
+          color: '#a3e635', typeId: 'atom', dmg: CHIP_MAP.atom.baseDmg * (1 + (atomCnt - 1) * 0.3), atomCnt, mods, speed: 380
+        });
+      }
+    }
+
+    const cryoCnt = sock.chips.cryo || 0;
+    if (cryoCnt > 0) {
+      const range = CHIP_MAP.cryo.range + mods.rangeAdd;
+      if (cryoCnt >= 8) {
+        for (const e of this.enemies) if (!e.dead && Math.hypot(e.c - sock.c, e.r - sock.r) <= range) {
+          e.slowTimer = 0.5; e.slowFactor = Math.max(e.slowFactor, cryoCnt >= 10 ? 0.65 : 0.5); e.vulnTimer = 0.5;
+        }
+      }
+      if ((sock.cds.cryo = (sock.cds.cryo || 0) - dt * mods.spdMult) <= 0) {
+        const targets = this.findTargetsInRange(sock, range, 1);
+        if (targets.length) {
+          sock.cds.cryo = Math.max(0.35, CHIP_MAP.cryo.baseCd / (1 + (cryoCnt - 1) * 0.15));
+          sock.hitCounters.cryo = (sock.hitCounters.cryo || 0) + 1;
+          const t = targets[0], tp = this.gridToPx(t.c, t.r);
+          this.rings.push({ x: tp.x, y: tp.y, r: 4, maxR: this.cellSize * 1.35, color: '#67e8f9', life: 0.3 });
+          const slowPct = cryoCnt >= 10 ? 0.65 : (cryoCnt >= 6 ? 0.5 : (cryoCnt >= 4 ? 0.38 : (cryoCnt >= 2 ? 0.25 : 0.16)));
+          const isFreeze = cryoCnt >= 6 && sock.hitCounters.cryo % 4 === 0;
+          for (const e of this.enemies) {
+            if (!e.dead && Math.hypot(e.c - t.c, e.r - t.r) <= 1.5) {
+              e.slowTimer = 2.0; e.slowFactor = Math.max(e.slowFactor, slowPct);
+              if (cryoCnt >= 4) e.vulnTimer = 2.0;
+              if (isFreeze) e.freezeTimer = Math.max(e.freezeTimer, 0.8);
+              this.dealDamage(e, CHIP_MAP.cryo.baseDmg * (1 + (cryoCnt - 1) * 0.25), mods, { shatterExecute: cryoCnt >= 10 });
+            }
+          }
+        }
+      }
+    }
+
+    const empCnt = sock.chips.emp || 0;
+    if (empCnt > 0 && (sock.cds.emp = (sock.cds.emp || 0) - dt * mods.spdMult) <= 0) {
+      const range = CHIP_MAP.emp.range + mods.rangeAdd;
+      const targets = this.findTargetsInRange(sock, range, empCnt >= 10 ? 6 : (empCnt >= 4 ? 3 : 1));
+      if (targets.length) {
+        sock.cds.emp = empCnt >= 8 ? 1.4 : Math.max(1.2, CHIP_MAP.emp.baseCd - empCnt * 0.1);
+        const stunDur = empCnt >= 10 ? 0.8 : (empCnt >= 4 ? 0.5 : 0.4);
+        if (empCnt >= 10) this.rings.push({ x: src.x, y: src.y, r: 6, maxR: range * this.cellSize, color: '#818cf8', life: 0.4 });
+        for (const t of targets) {
+          t.stunTimer = Math.max(t.stunTimer, stunDur);
+          if (empCnt >= 8) t.shredTimer = 2.0;
+          if (empCnt >= 6 && t.wpIdx > 0) {
+            const prev = t.path[t.wpIdx - 1], dx = prev.c - t.c, dr = prev.r - t.r, d = Math.hypot(dx, dr);
+            if (d > 0.05) { t.c += (dx / d) * Math.min(0.3, d); t.r += (dr / d) * Math.min(0.3, d); }
+          }
+          this.dealDamage(t, CHIP_MAP.emp.baseDmg * (1 + (empCnt - 1) * 0.3), mods);
+        }
+      }
+    }
+  }
+
+  onProjectileHit(p, target) {
+    if (p.typeId === 'pulse') {
+      this.dealDamage(target, p.dmg, p.mods, { armorPen: p.armorPen });
+      if (p.isPierce) {
+        let ex = 0;
+        for (const e of this.enemies) if (!e.dead && e.id !== target.id && Math.hypot(e.c - target.c, e.r - target.r) <= 1.1) { this.dealDamage(e, p.dmg * 0.8, p.mods, { armorPen: p.armorPen }); if (++ex >= 2) break; }
+      }
+      if (p.bounces > 0) {
+        let bc = 0;
+        for (const e of this.enemies) if (!e.dead && e.id !== target.id && Math.hypot(e.c - target.c, e.r - target.r) <= 1.6) { this.dealDamage(e, p.dmg * 0.5, p.mods, { armorPen: p.armorPen }); if (++bc >= p.bounces) break; }
+      }
+    } else if (p.typeId === 'atom') {
+      const c = p.atomCnt, pctBurst = target.hp * CHIP_MAP.atom.pctHp * (1 + (c - 1) * 0.15);
+      for (const e of this.enemies) {
+        if (!e.dead && Math.hypot(e.c - target.c, e.r - target.r) <= (c >= 2 ? 0.85 : 0.1)) {
+          this.dealDamage(e, p.dmg + pctBurst, p.mods, { trueDmg: c >= 8 });
+          if (c >= 2 && !e.dead) {
+            e.radStacks = Math.min(c >= 4 ? 5 : 1, (e.radStacks || 0) + 1);
+            e.radTimer = 3.0; e.radTrue = c >= 8; e.radSpread = c >= 6;
+            if (c >= 10 && e.radStacks >= 5) { e.radStacks = 0; this.dealDamage(e, Math.min(1500, e.maxHp * 0.12), p.mods, { trueDmg: true }); }
+          }
+        }
+      }
+    }
+  }
+
   updateHUD() {
-    document.getElementById('waveLbl').textContent = `🌊 WAVE ${this.wave - 1}`;
+    document.getElementById('waveLbl').textContent = `🌊 W${this.wave - 1}`;
     document.getElementById('hpLbl').textContent = `❤️ ${this.lives}/3`;
-    document.getElementById('spLbl').textContent = `⚡ ${this.sp} SP`;
-    document.getElementById('summonCostLbl').textContent = `${this.summonCost} SP`;
-    document.getElementById('btnSummon').disabled = this.sp < this.summonCost;
-
-    for (const ch of CHIP_TYPES) {
-      const lv = this.powerLv[ch.id];
-      const cost = getUpgradeCost(lv);
-      const card = document.getElementById(`deck_${ch.id}`);
-      document.getElementById(`lv_${ch.id}`).textContent = lv >= MAX_POWER_LV ? 'MAX' : `Lv.${lv}`;
-      document.getElementById(`cost_${ch.id}`).textContent = lv >= MAX_POWER_LV ? 'MAX' : `${cost}⚡`;
-      card.classList.toggle('can-up', lv < MAX_POWER_LV && this.sp >= cost);
-    }
-  }
-
-  drawRoundRect(x, y, w, h, r) {
-    this.ctx.beginPath();
-    this.ctx.roundRect(x, y, w, h, r);
-  }
-
-  traceRoundedPoly(pts, r) {
-    const ctx = this.ctx;
-    const len = pts.length;
-    ctx.beginPath();
-    for (let i = 0; i < len; i++) {
-      const prev = pts[(i - 1 + len) % len];
-      const curr = pts[i];
-      const next = pts[(i + 1) % len];
-      const d1 = Math.hypot(curr.x - prev.x, curr.y - prev.y);
-      const d2 = Math.hypot(next.x - curr.x, next.y - curr.y);
-      const rad = Math.min(r, d1 * 0.45, d2 * 0.45);
-      const p1x = curr.x - ((curr.x - prev.x) / d1) * rad;
-      const p1y = curr.y - ((curr.y - prev.y) / d1) * rad;
-      const p2x = curr.x + ((next.x - curr.x) / d2) * rad;
-      const p2y = curr.y + ((next.y - curr.y) / d2) * rad;
-      if (i === 0) ctx.moveTo(p1x, p1y);
-      else ctx.lineTo(p1x, p1y);
-      ctx.quadraticCurveTo(curr.x, curr.y, p2x, p2y);
-    }
-    ctx.closePath();
-  }
-
-  drawContinuousETrack() {
-    const ctx = this.ctx;
-    const ox = this.offsetX;
-    const oy = this.offsetY;
-    const cs = this.cellSize;
-    const m = 2;
-
-    // 12 đỉnh khép kín tạo thành hành lang chữ E liền mạch duy nhất
-    const ePts = [
-      { x: ox + m,          y: oy + m },
-      { x: ox + 6 * cs - m, y: oy + m },
-      { x: ox + 6 * cs - m, y: oy + 1 * cs - m },
-      { x: ox + 1 * cs - m, y: oy + 1 * cs - m },
-      { x: ox + 1 * cs - m, y: oy + 4 * cs + m },
-      { x: ox + 6 * cs - m, y: oy + 4 * cs + m },
-      { x: ox + 6 * cs - m, y: oy + 5 * cs - m },
-      { x: ox + 1 * cs - m, y: oy + 5 * cs - m },
-      { x: ox + 1 * cs - m, y: oy + 8 * cs + m },
-      { x: ox + 6 * cs - m, y: oy + 8 * cs + m },
-      { x: ox + 6 * cs - m, y: oy + 9 * cs - m },
-      { x: ox + m,          y: oy + 9 * cs - m }
-    ];
-
-    ctx.save();
-    this.traceRoundedPoly(ePts, 8);
-    ctx.fillStyle = '#0d1527';
-    ctx.fill();
-
-    // Tô nhấn nhẹ hành lang hỏa lực chung ở thanh giữa chữ E
-    ctx.save();
-    ctx.clip();
-    const midGrad = ctx.createLinearGradient(ox + cs, 0, ox + 6 * cs, 0);
-    midGrad.addColorStop(0, 'rgba(56, 189, 248, 0.04)');
-    midGrad.addColorStop(1, 'rgba(168, 85, 247, 0.16)');
-    ctx.fillStyle = midGrad;
-    ctx.fillRect(ox + cs, oy + 4 * cs + m, 5 * cs, cs - m * 2);
-
-    // Đường ray dẫn hướng mảnh chạy liền dọc lòng chữ E (không chia ô, không mũi tên)
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(ox + 5.5 * cs, oy + 0.5 * cs);
-    ctx.lineTo(ox + 0.5 * cs, oy + 0.5 * cs);
-    ctx.lineTo(ox + 0.5 * cs, oy + 8.5 * cs);
-    ctx.lineTo(ox + 5.5 * cs, oy + 8.5 * cs);
-    ctx.moveTo(ox + 0.5 * cs, oy + 4.5 * cs);
-    ctx.lineTo(ox + 5.5 * cs, oy + 4.5 * cs);
-    ctx.stroke();
-    ctx.restore();
-
-    // Viền bao liền mạch quanh toàn bộ chữ E
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.36)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
-
-    // Cổng Spawn (Trên-Phải, Dưới-Phải) & Cổng Core (Giữa-Phải)
-    const iconFont = `${Math.max(14, Math.floor(cs * 0.42))}px sans-serif`;
-    ctx.font = iconFont;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('👾', ox + 5.5 * cs, oy + 0.5 * cs);
-    ctx.fillText('👾', ox + 5.5 * cs, oy + 8.5 * cs);
-    ctx.fillText('💠', ox + 5.5 * cs, oy + 4.5 * cs);
+    document.getElementById('spLbl').textContent = `⚡ ${this.sp}`;
+    document.getElementById('spawnTimerLbl').textContent = this.hand.length >= MAX_HAND ? '⏱️ ĐẦY' : `⏱️ ${this.handTimer.toFixed(1)}s`;
+    this.updateTrayButtons();
   }
 
   render() {
-    const ctx = this.ctx;
-    const cs = this.cellSize;
+    const ctx = this.ctx, ox = this.offsetX, oy = this.offsetY, cs = this.cellSize, m = 2;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // 1. Vẽ hành lang chữ E liền khối
-    this.drawContinuousETrack();
+    // Hành lang chữ E liền khối
+    const ePts = [
+      { x: ox + m, y: oy + m }, { x: ox + 6 * cs - m, y: oy + m }, { x: ox + 6 * cs - m, y: oy + cs - m },
+      { x: ox + cs - m, y: oy + cs - m }, { x: ox + cs - m, y: oy + 4 * cs + m }, { x: ox + 6 * cs - m, y: oy + 4 * cs + m },
+      { x: ox + 6 * cs - m, y: oy + 5 * cs - m }, { x: ox + cs - m, y: oy + 5 * cs - m }, { x: ox + cs - m, y: oy + 8 * cs + m },
+      { x: ox + 6 * cs - m, y: oy + 8 * cs + m }, { x: ox + 6 * cs - m, y: oy + 9 * cs - m }, { x: ox + m, y: oy + 9 * cs - m }
+    ];
+    ctx.beginPath();
+    ePts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.closePath();
+    ctx.fillStyle = '#0d1527'; ctx.fill();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.36)'; ctx.lineWidth = 1.5; ctx.stroke();
 
-    // 2. Vẽ 2 bàn Chip 5x3 của P1 (trên) và P2 (dưới)
+    ctx.font = `${Math.max(14, Math.floor(cs * 0.42))}px sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('👾', ox + 5.5 * cs, oy + 0.5 * cs);
+    ctx.fillText('👾', ox + 5.5 * cs, oy + 8.5 * cs);
+    ctx.fillText('💠', ox + 5.5 * cs, oy + 4.5 * cs);
+
+    const selHand = this.hand[this.selectedHandIdx];
     for (let r = 0; r < GRID_ROWS; r++) {
       for (let c = 0; c < GRID_COLS; c++) {
         const owner = getSlotOwner(c, r);
-        if (owner === 0) continue;
-
-        const x = this.offsetX + c * cs;
-        const y = this.offsetY + r * cs;
-        const pad = 2.5;
-
+        if (!owner) continue;
+        const sock = this.sockets.get(`${c},${r}`);
+        const canAccept = owner === 1 && selHand && ((!sock && (selHand.star === 1 || selHand.typeId === 'mimic')) || (sock && selHand.typeId === 'mimic' && sock.totalStars < MAX_STACK) || (sock && sock.totalStars === selHand.star && sock.totalStars < MAX_STACK));
         ctx.fillStyle = owner === 1 ? '#0b1d33' : '#18132e';
-        this.drawRoundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 8);
-        ctx.fill();
-
-        ctx.strokeStyle = owner === 1 ? 'rgba(56,189,248,0.42)' : 'rgba(168,85,247,0.38)';
-        ctx.lineWidth = 1.25;
-        ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(ox + c * cs + 2.5, oy + r * cs + 2.5, cs - 5, cs - 5, 8); ctx.fill();
+        ctx.strokeStyle = canAccept ? '#4ade80' : (owner === 1 ? 'rgba(56,189,248,0.4)' : 'rgba(168,85,247,0.36)');
+        ctx.lineWidth = canAccept ? 2.2 : 1.2; ctx.stroke();
       }
     }
 
-    // Watermark P1 / P2 cân đối ngay tâm mỗi bàn 5x3
-    ctx.save();
-    ctx.font = `900 ${Math.floor(cs * 0.65)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
-    ctx.fillText('P1', this.offsetX + 3.5 * cs, this.offsetY + 2.5 * cs);
-    ctx.fillStyle = 'rgba(192, 132, 252, 0.08)';
-    ctx.fillText('P2', this.offsetX + 3.5 * cs, this.offsetY + 6.5 * cs);
-    ctx.restore();
+    for (const [key, sock] of this.sockets.entries()) {
+      const x = ox + sock.c * cs, y = oy + sock.r * cs, ch = CHIP_MAP[getDominantType(sock.chips)];
+      ctx.fillStyle = '#132238';
+      ctx.beginPath(); ctx.roundRect(x + 4.5, y + 4.5, cs - 9, cs - 9, 8); ctx.fill();
+      ctx.strokeStyle = (key === this.selectedBoardKey || sock.totalStars >= 10) ? '#fde047' : ch.color;
+      ctx.lineWidth = (key === this.selectedBoardKey || sock.totalStars >= 10) ? 2.4 : 1.6; ctx.stroke();
+      ctx.font = `${Math.floor(cs * 0.38)}px sans-serif`;
+      ctx.fillText(ch.icon, x + cs / 2, y + cs * 0.45);
+      ctx.fillStyle = '#090d16'; ctx.fillRect(x + cs - 25, y + 3.5, 21, 13);
+      ctx.fillStyle = sock.totalStars >= 10 ? '#fde047' : '#f8fafc';
+      ctx.font = '900 9px monospace';
+      ctx.fillText(`★${sock.totalStars}`, x + cs - 14.5, y + 10);
 
-    // 3. Vẽ các Chip đang đặt trên bàn
-    for (const [key, slot] of this.slots.entries()) {
-      if (this.dragState && this.dragState.fromKey === key && this.dragState.moved) continue;
-      this.drawChip(slot, this.offsetX + slot.c * cs, this.offsetY + slot.r * cs, key === this.selectedKey);
+      const src = this.gridToPx(sock.c, sock.r);
+      if (sock.laserBeams?.length) {
+        ctx.strokeStyle = (sock.chips.laser || 0) >= 10 ? '#fde047' : '#fb7185';
+        ctx.lineWidth = (sock.chips.laser || 0) >= 10 ? 3.5 : 2.2;
+        for (const t of sock.laserBeams) { const tp = this.gridToPx(t.c, t.r); ctx.beginPath(); ctx.moveTo(src.x, src.y); ctx.lineTo(tp.x, tp.y); ctx.stroke(); }
+      }
+      const orbCnt = sock.chips.orbital || 0;
+      if (orbCnt > 0) {
+        const baseR = CHIP_MAP.orbital.range + (orbCnt >= 2 ? 0.45 : 0);
+        for (let k = 0; k < orbCnt; k++) {
+          const isOuter = orbCnt >= 8 && k % 2 === 1;
+          const rPx = (isOuter ? baseR + 0.38 : baseR) * cs;
+          const ang = sock.orbAngle * (isOuter ? -1 : 1) + (k * Math.PI * 2) / orbCnt;
+          ctx.fillStyle = orbCnt >= 10 ? '#fde047' : '#fb923c';
+          ctx.beginPath(); ctx.arc(src.x + Math.cos(ang) * rPx, src.y + Math.sin(ang) * rPx, 4.2, 0, Math.PI * 2); ctx.fill();
+        }
+      }
     }
 
-    // 4. Vẽ Quái vật
     for (const e of this.enemies) {
-      const pos = this.gridToPx(e.c, e.r);
-      const rad = cs * (e.isBoss ? 0.34 : 0.22);
-
-      ctx.fillStyle = e.slowTimer > 0 ? '#38bdf8' : (e.isBoss ? '#f97316' : '#f43f5e');
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, rad, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
+      const pos = this.gridToPx(e.c, e.r), rad = cs * (e.isBoss ? 0.34 : 0.22);
+      ctx.fillStyle = e.freezeTimer > 0 ? '#67e8f9' : (e.stunTimer > 0 ? '#818cf8' : (e.slowTimer > 0 ? '#38bdf8' : (e.isBoss ? '#f97316' : '#f43f5e')));
+      ctx.beginPath(); ctx.arc(pos.x, pos.y, rad, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke();
       const bw = rad * 2.1;
-      const bh = 3.5;
-      const ratio = Math.max(0, e.hp / e.maxHp);
-      ctx.fillStyle = '#090d16';
-      ctx.fillRect(pos.x - bw / 2, pos.y - rad - 7, bw, bh);
-      ctx.fillStyle = ratio > 0.5 ? '#4ade80' : '#facc15';
-      ctx.fillRect(pos.x - bw / 2, pos.y - rad - 7, bw * ratio, bh);
+      ctx.fillStyle = '#090d16'; ctx.fillRect(pos.x - bw / 2, pos.y - rad - 7, bw, 3.5);
+      ctx.fillStyle = e.hp / e.maxHp > 0.5 ? '#4ade80' : '#facc15';
+      ctx.fillRect(pos.x - bw / 2, pos.y - rad - 7, bw * Math.max(0, e.hp / e.maxHp), 3.5);
     }
 
-    // 5. Vẽ Đạn bắn
-    for (const p of this.projectiles) {
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 6. Vẽ Chip đang kéo trên ngón tay
-    if (this.dragState && this.dragState.moved) {
-      const slot = this.slots.get(this.dragState.fromKey);
-      if (slot) {
-        this.drawChip(slot, this.dragState.x - cs / 2, this.dragState.y - cs / 2, true);
-      }
-    }
-
-    // 7. Chữ thông báo bay lên
-    for (const f of this.floats) {
-      ctx.globalAlpha = Math.min(1, f.life * 1.5);
-      ctx.fillStyle = f.color;
-      ctx.font = '900 11px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(f.txt, f.x, f.y);
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  drawChip(slot, x, y, isSelected) {
-    const ctx = this.ctx;
-    const cs = this.cellSize;
-    const ch = CHIP_MAP[slot.typeId];
-    const pad = 4.5;
-
-    const layers = Math.min(3, slot.stack - 1);
-    for (let i = layers; i >= 1; i--) {
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
-      this.drawRoundRect(x + pad, y + pad + i * 2.5, cs - pad * 2, cs - pad * 2, 8);
-      ctx.fill();
-    }
-
-    ctx.fillStyle = '#132238';
-    this.drawRoundRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2, 8);
-    ctx.fill();
-
-    ctx.strokeStyle = isSelected ? '#fde047' : ch.color;
-    ctx.lineWidth = isSelected ? 2.5 : 1.6;
-    ctx.stroke();
-
-    ctx.font = `${Math.floor(cs * 0.4)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(ch.icon, x + cs / 2, y + cs * 0.46);
-
-    ctx.fillStyle = '#090d16';
-    this.drawRoundRect(x + cs - 23, y + 4, 19, 13, 4);
-    ctx.fill();
-    ctx.fillStyle = slot.stack >= 4 ? '#fde047' : '#f8fafc';
-    ctx.font = '900 9.5px monospace';
-    ctx.fillText(`×${slot.stack}`, x + cs - 13.5, y + 10.5);
+    for (const p of this.projectiles) { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill(); }
+    for (const rg of this.rings) { ctx.globalAlpha = Math.max(0, rg.life * 2.2); ctx.strokeStyle = rg.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    for (const f of this.floats) { ctx.globalAlpha = Math.min(1, f.life * 1.4); ctx.fillStyle = f.color; ctx.font = '900 10.5px monospace'; ctx.fillText(f.txt, f.x, f.y); ctx.globalAlpha = 1; }
   }
 
   loop(now) {

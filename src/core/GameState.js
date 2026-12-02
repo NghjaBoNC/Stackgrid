@@ -1,11 +1,14 @@
-import { FlowField } from './FlowField.js';
+import { FlowField } from './FlowField.js?v=3';
 
 export class GameState {
-  constructor(size = 61) {
-    this.size = size;
-    this.center = (size - 1) >> 1; // 30 với bản đồ 61x61
-    this.coreMin = this.center - 1; // 29
-    this.coreMax = this.center + 1; // 31
+  constructor() {
+    this.size = 61;       // Toàn bộ chiến trường 61x61 (0..60)
+    this.center = 30;     // Tâm bản đồ
+    this.buildMin = 20;   // Khu căn cứ 21x21 ở giữa (20..40)
+    this.buildMax = 40;
+    this.coreMin = 29;    // Lõi Core 3x3 (29..31)
+    this.coreMax = 31;
+
     this.coreHp = 1000;
     this.maxCoreHp = 1000;
     this.wave = 1;
@@ -22,12 +25,12 @@ export class GameState {
       }
     }
 
-    this.flowField = new FlowField(this.size);
+    this.flowField = new FlowField(this.size, this.buildMin, this.buildMax);
     this.flowField.compute(this.grid);
   }
 
-  isSpawnZone(gx, gz) {
-    return gx === 0 || gx === this.size - 1 || gz === 0 || gz === this.size - 1;
+  isBuildZone(gx, gz) {
+    return gx >= this.buildMin && gx <= this.buildMax && gz >= this.buildMin && gz <= this.buildMax;
   }
 
   isCoreZone(gx, gz) {
@@ -37,8 +40,8 @@ export class GameState {
   toggleTestWall(gx, gz) {
     if (gx < 0 || gx >= this.size || gz < 0 || gz >= this.size) return false;
 
-    if (this.isSpawnZone(gx, gz)) {
-      this.events.push({ type: 'TOAST', msg: '⚠️ Viền ngoài cùng là vùng quái xuất hiện!' });
+    if (!this.isBuildZone(gx, gz)) {
+      this.events.push({ type: 'TOAST', msg: '⚠️ Ngoài vùng căn cứ! Chỉ được xây trong khung 21×21 ở giữa.' });
       return false;
     }
     if (this.isCoreZone(gx, gz)) {
@@ -50,7 +53,7 @@ export class GameState {
       this.grid[gz][gx] = 0;
       this.flowField.compute(this.grid);
       this.gridVersion++;
-      this.events.push({ type: 'TOAST', msg: `🗑️ Đã gỡ tường tại (${gx}, ${gz})` });
+      this.events.push({ type: 'TOAST', msg: `🗑️ Đã gỡ tường (${gx - 20}, ${gz - 20})` });
       return true;
     }
 
@@ -61,20 +64,20 @@ export class GameState {
     }
 
     if (!this.flowField.canPlace(this.grid, gx, gz)) {
-      this.events.push({ type: 'TOAST', msg: '🚫 Không được bít kín đường đi tới Core!' });
+      this.events.push({ type: 'TOAST', msg: '🚫 Không được bít kín lối vào Core!' });
       return false;
     }
 
     this.grid[gz][gx] = 1;
     this.flowField.compute(this.grid);
     this.gridVersion++;
-    this.events.push({ type: 'TOAST', msg: `🧱 Đã đặt tường tại (${gx}, ${gz})` });
+    this.events.push({ type: 'TOAST', msg: `🧱 Đã đặt tường (${gx - 20}, ${gz - 20})` });
     return true;
   }
 
   clearAllWalls() {
-    for (let z = 0; z < this.size; z++) {
-      for (let x = 0; x < this.size; x++) {
+    for (let z = this.buildMin; z <= this.buildMax; z++) {
+      for (let x = this.buildMin; x <= this.buildMax; x++) {
         if (this.grid[z][x] === 1) this.grid[z][x] = 0;
       }
     }

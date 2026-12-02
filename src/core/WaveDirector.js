@@ -1,21 +1,21 @@
 export class WaveDirector {
   constructor(state) {
     this.state = state;
-    this.waveTimer = 2.0;
+    this.waveTimer = 1.5;
     this.spawnQueue = [];
     this.spawnCooldown = 0;
   }
 
   triggerWave() {
     const w = this.state.wave;
-    const count = 10 + w * 3;
+    const count = 12 + w * 3;
     const hp = 85 + w * 28;
-    const speed = Math.min(5.2, 2.75 + w * 0.12);
+    const speed = Math.min(5.6, 3.1 + w * 0.12);
 
     const edges = [0, 1, 2, 3].sort(() => Math.random() - 0.5).slice(0, Math.min(4, 2 + Math.floor(w / 2)));
     for (let i = 0; i < count; i++) {
       const edge = edges[i % edges.length];
-      const pos = 2 + Math.floor(Math.random() * (this.state.size - 4));
+      const pos = 3 + Math.floor(Math.random() * (this.state.size - 6));
       let x = 0, z = 0;
       if (edge === 0) { x = pos; z = 0; }
       else if (edge === 1) { x = pos; z = this.state.size - 1; }
@@ -34,7 +34,7 @@ export class WaveDirector {
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) {
         this.triggerWave();
-        this.waveTimer = 13.0;
+        this.waveTimer = 14.0;
       }
     } else {
       this.spawnCooldown -= dt;
@@ -49,7 +49,7 @@ export class WaveDirector {
           speed: spec.speed,
           dmg: spec.dmg
         });
-        this.spawnCooldown = 0.25;
+        this.spawnCooldown = 0.22;
       }
     }
 

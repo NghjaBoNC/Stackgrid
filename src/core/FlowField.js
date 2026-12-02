@@ -51,15 +51,13 @@ const DIRS = [
 ];
 
 export class FlowField {
-  constructor(size = 61) {
+  constructor(size = 61, buildMin = 20, buildMax = 40) {
     this.size = size;
+    this.buildMin = buildMin;
+    this.buildMax = buildMax;
     this.dist = Array.from({ length: size }, () => new Float32Array(size));
     this.vx = Array.from({ length: size }, () => new Float32Array(size));
     this.vz = Array.from({ length: size }, () => new Float32Array(size));
-  }
-
-  inBounds(x, z) {
-    return x >= 0 && x < this.size && z >= 0 && z < this.size;
   }
 
   compute(grid) {
@@ -130,17 +128,18 @@ export class FlowField {
   }
 
   canPlace(grid, gx, gz) {
-    const N = this.size;
-    if (gx <= 0 || gx >= N - 1 || gz <= 0 || gz >= N - 1) return false;
+    const bMin = this.buildMin;
+    const bMax = this.buildMax;
+    if (gx < bMin || gx > bMax || gz < bMin || gz > bMax) return false;
     if (grid[gz][gx] !== 0) return false;
 
-    // Tối ưu: nếu xung quanh 8 ô có ít hơn 2 vật cản/biên thì không thể tạo vòng kín
+    // Kiểm tra nhanh: nếu quanh ô đặt có dưới 2 vật cản/biên vùng xây thì không thể bít đường
     let adjBlocked = 0;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         if (dx === 0 && dz === 0) continue;
         const nx = gx + dx, nz = gz + dz;
-        if (nx <= 0 || nx >= N - 1 || nz <= 0 || nz >= N - 1 || grid[nz][nx] === 1) adjBlocked++;
+        if (nx < bMin || nx > bMax || nz < bMin || nz > bMax || grid[nz][nx] === 1) adjBlocked++;
       }
     }
     if (adjBlocked < 2) return true;
@@ -148,14 +147,15 @@ export class FlowField {
     const copy = grid.map(row => row.slice());
     copy[gz][gx] = 1;
 
-    const testField = new FlowField(N);
+    const testField = new FlowField(this.size, bMin, bMax);
     testField.compute(copy);
 
-    for (let i = 0; i < N; i++) {
-      if (!Number.isFinite(testField.dist[0][i])) return false;
-      if (!Number.isFinite(testField.dist[N - 1][i])) return false;
-      if (!Number.isFinite(testField.dist[i][0])) return false;
-      if (!Number.isFinite(testField.dist[i][N - 1])) return false;
+    // Chỉ cần 4 cạnh của căn cứ 21x21 vẫn thông vào Core là toàn bộ 61x61 đều thông
+    for (let i = bMin; i <= bMax; i++) {
+      if (!Number.isFinite(testField.dist[bMin][i])) return false;
+      if (!Number.isFinite(testField.dist[bMax][i])) return false;
+      if (!Number.isFinite(testField.dist[i][bMin])) return false;
+      if (!Number.isFinite(testField.dist[i][bMax])) return false;
     }
     return true;
   }

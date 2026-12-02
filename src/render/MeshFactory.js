@@ -1,39 +1,60 @@
 import * as THREE from 'three';
 
 export class MeshFactory {
-  static createBoardBase(size = 61) {
+  static createBoardBase(size = 61, buildMin = 20, buildMax = 40) {
     const group = new THREE.Group();
-    const half = (size - 1) / 2;
+    const half = (size - 1) / 2; // 30
     const center = half;
+    const buildSize = buildMax - buildMin + 1; // 21
 
-    // Bệ nền tối phía dưới
-    const baseGeo = new THREE.BoxGeometry(size + 1.2, 0.4, size + 1.2);
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x050912, roughness: 0.85, metalness: 0.3 });
-    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.y = -0.25;
-    group.add(baseMesh);
+    // 1. Khối liền 61x61 bao trọn bên ngoài (Mặt trên nằm tại y = 0)
+    const outerGeo = new THREE.BoxGeometry(size + 0.6, 0.55, size + 0.6);
+    const outerMat = new THREE.MeshStandardMaterial({ color: 0x070c18, roughness: 0.85, metalness: 0.25 });
+    const outerSlab = new THREE.Mesh(outerGeo, outerMat);
+    outerSlab.position.y = -0.275;
+    group.add(outerSlab);
 
-    // Dùng 1 InstancedMesh duy nhất cho toàn bộ 3.721 ô lưới
-    const total = size * size;
-    const tileGeo = new THREE.BoxGeometry(0.92, 0.08, 0.92);
-    const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, metalness: 0.2 });
-    const instTiles = new THREE.InstancedMesh(tileGeo, tileMat, total);
+    // Đường kẻ mờ trên khối 61x61 ngoài để tạo chiều sâu không gian
+    const outerGrid = new THREE.GridHelper(size, size, 0x162238, 0x0d1526);
+    outerGrid.position.y = 0.004;
+    group.add(outerGrid);
+
+    // Viền đỏ bao quanh rìa 61x61 nơi quái xuất hiện
+    const spawnRimGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(size, 0.04, size));
+    const spawnRim = new THREE.LineSegments(spawnRimGeo, new THREE.LineBasicMaterial({ color: 0xe11d48 }));
+    spawnRim.position.y = 0.02;
+    group.add(spawnRim);
+
+    // 2. Bệ nâng và khung viền phát sáng cho Khu Căn Cứ 21x21 ở giữa
+    const citadelPadGeo = new THREE.BoxGeometry(buildSize + 0.24, 0.08, buildSize + 0.24);
+    const citadelPadMat = new THREE.MeshStandardMaterial({ color: 0x061526, roughness: 0.5, metalness: 0.5 });
+    const citadelPad = new THREE.Mesh(citadelPadGeo, citadelPadMat);
+    citadelPad.position.y = 0.04;
+    group.add(citadelPad);
+
+    const citadelRimGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(buildSize + 0.28, 0.1, buildSize + 0.28));
+    const citadelRim = new THREE.LineSegments(citadelRimGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 }));
+    citadelRim.position.y = 0.05;
+    group.add(citadelRim);
+
+    // 3. 441 ô lưới chi tiết bên trong vùng xây dựng 21x21 (Mặt trên nằm tại y = 0.11)
+    const tileGeo = new THREE.BoxGeometry(0.92, 0.06, 0.92);
+    const tileMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.2 });
+    const instTiles = new THREE.InstancedMesh(tileGeo, tileMat, buildSize * buildSize);
 
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
     let idx = 0;
 
-    for (let z = 0; z < size; z++) {
-      for (let x = 0; x < size; x++) {
-        dummy.position.set(x - half, 0, z - half);
+    for (let z = buildMin; z <= buildMax; z++) {
+      for (let x = buildMin; x <= buildMax; x++) {
+        dummy.position.set(x - half, 0.08, z - half);
         dummy.updateMatrix();
         instTiles.setMatrixAt(idx, dummy.matrix);
 
-        const isSpawn = x === 0 || x === size - 1 || z === 0 || z === size - 1;
         const isCore = Math.abs(x - center) <= 1 && Math.abs(z - center) <= 1;
         if (isCore) color.setHex(0x0369a1);
-        else if (isSpawn) color.setHex(0x4c0519);
-        else color.setHex((x + z) % 2 === 0 ? 0x0f172a : 0x131d33);
+        else color.setHex((x + z) % 2 === 0 ? 0x111c33 : 0x162440);
 
         instTiles.setColorAt(idx, color);
         idx++;
@@ -58,17 +79,17 @@ export class MeshFactory {
       metalness: 0.8
     });
     const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-    crystal.position.y = 1.65;
+    crystal.position.y = 1.7;
     group.add(crystal);
 
     const ringGeo = new THREE.TorusGeometry(1.6, 0.07, 8, 28);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 1.65;
+    ring.position.y = 1.7;
     group.add(ring);
 
-    const light = new THREE.PointLight(0x38bdf8, 12, 18);
+    const light = new THREE.PointLight(0x38bdf8, 12, 20);
     light.position.set(0, 2.6, 0);
     group.add(light);
 
@@ -102,7 +123,7 @@ export class MeshFactory {
     const mat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.32,
       side: THREE.DoubleSide
     });
     const inst = new THREE.InstancedMesh(geo, mat, maxCount);
@@ -112,7 +133,7 @@ export class MeshFactory {
 
   static createEnemyMesh() {
     const group = new THREE.Group();
-    const geo = new THREE.ConeGeometry(0.35, 0.78, 5);
+    const geo = new THREE.ConeGeometry(0.36, 0.8, 5);
     geo.rotateX(Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({
       color: 0xf43f5e,
@@ -121,7 +142,7 @@ export class MeshFactory {
       roughness: 0.3
     });
     const body = new THREE.Mesh(geo, mat);
-    body.position.y = 0.45;
+    body.position.y = 0.48;
     group.add(body);
     return group;
   }

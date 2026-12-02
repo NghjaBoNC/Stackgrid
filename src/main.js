@@ -1,6 +1,6 @@
-import { GameState } from './core/GameState.js';
-import { WaveDirector } from './core/WaveDirector.js';
-import { SceneManager } from './render/SceneManager.js';
+import { GameState } from './core/GameState.js?v=3';
+import { WaveDirector } from './core/WaveDirector.js?v=3';
+import { SceneManager } from './render/SceneManager.js?v=3';
 
 const state = new GameState();
 const director = new WaveDirector(state);
@@ -21,7 +21,7 @@ function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
 
 btnFlow.onclick = () => {
@@ -33,15 +33,14 @@ btnFlow.onclick = () => {
 
 document.getElementById('btnWave').onclick = () => {
   director.triggerWave();
-  showToast(`⚡ Đã triệu hồi đợt quái mới!`);
+  showToast('⚡ Đã triệu hồi đợt quái mới!');
 };
 
 document.getElementById('btnClear').onclick = () => {
   state.clearAllWalls();
-  showToast('🧹 Đã dọn toàn bộ tường thử nghiệm');
+  showToast('🧹 Đã dọn toàn bộ tường trong căn cứ');
 };
 
-// Vòng lặp chính: Fixed Timestep 20 TPS cho Core + 60 FPS cho Render 3D
 const FIXED_DT = 0.05;
 let accumulator = 0;
 let lastTime = performance.now();

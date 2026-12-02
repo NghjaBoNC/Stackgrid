@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>STACKGRID — E-Coop TD</title>
+  <link rel="stylesheet" href="style.css?v=1" />
+</head>
+<body>
+  <div class="app">
+    <header class="hud-top">
+      <div class="hud-group">
+        <span class="badge wave" id="waveLbl">🌊 WAVE 1</span>
+        <span class="badge hp" id="hpLbl">❤️ 3/3</span>
+      </div>
+      <div class="hud-group">
+        <span class="badge sp" id="spLbl">⚡ 100 SP</span>
+        <button id="btnBot" class="btn-mini active" title="Bật/Tắt AI Đồng đội P2">🤖 P2: ON</button>
+      </div>
+    </header>
+
+    <main class="arena-wrap">
+      <canvas id="gameCanvas"></canvas>
+    </main>
+
+    <footer class="hud-bottom">
+      <div class="deck-bar" id="deckBar"></div>
+      <div class="action-bar">
+        <div class="tip-txt" id="tipTxt">Kéo hoặc chạm 2 chip giống nhau để <b>Chồng Tầng (Stack)</b>!</div>
+        <button id="btnSummon" class="btn-summon">
+          <span>🎲 GỌI CHIP</span>
+          <small id="summonCostLbl">10 SP</small>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./src/game.js?v=1"></script>
+</body>
+</html>

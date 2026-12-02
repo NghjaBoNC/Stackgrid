@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { MeshFactory } from './MeshFactory.js?v=3';
+import { MeshFactory } from './MeshFactory.js?v=4';
 
 export class SceneManager {
   constructor(canvas, state, onTileTap) {

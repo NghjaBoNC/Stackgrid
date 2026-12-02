@@ -1,4 +1,4 @@
-import { FlowField } from './FlowField.js?v=3';
+import { FlowField } from './FlowField.js?v=4';
 
 export class GameState {
   constructor() {

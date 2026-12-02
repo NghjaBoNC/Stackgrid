@@ -1,6 +1,6 @@
-import { GameState } from './core/GameState.js?v=3';
-import { WaveDirector } from './core/WaveDirector.js?v=3';
-import { SceneManager } from './render/SceneManager.js?v=3';
+import { GameState } from './core/GameState.js?v=4';
+import { WaveDirector } from './core/WaveDirector.js?v=4';
+import { SceneManager } from './render/SceneManager.js?v=4';
 
 const state = new GameState();
 const director = new WaveDirector(state);

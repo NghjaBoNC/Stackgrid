@@ -1,8 +1,8 @@
 import {
   CHIP_DEFS, CHIP_MAP, CAT_COLORS, MAX_STACK, MAX_HAND, SPAWN_INTERVAL,
   getStarUpgradeCost, getScrapValue, rollRandomChipId, getDominantType, getActiveBreakpoints
-} from './chips.js?v=6';
-import { initDetailModal, openHandDetail, openSocketDetail } from './detail.js?v=6';
+} from './chips.js?v=7';
+import { initDetailModal, openHandDetail, openSocketDetail } from './detail.js?v=7';
 
 const GRID_COLS = 6;
 const GRID_ROWS = 9;
@@ -37,7 +37,6 @@ class StackgridECoop {
     this.sockets = new Map();
     this.selectedBoardKey = null;
     this.dragState = null;
-    this.lastTap = { id: '', time: 0 };
 
     this.enemies = [];
     this.projectiles = [];
@@ -62,16 +61,6 @@ class StackgridECoop {
     this.renderHandTray();
     this.lastTime = performance.now();
     requestAnimationFrame(t => this.loop(t));
-  }
-
-  checkDoubleTap(tapId) {
-    const now = performance.now();
-    if (this.lastTap.id === tapId && now - this.lastTap.time < 380) {
-      this.lastTap = { id: '', time: 0 };
-      return true;
-    }
-    this.lastTap = { id: tapId, time: now };
-    return false;
   }
 
   initGhost() {
@@ -165,12 +154,6 @@ class StackgridECoop {
         e.preventDefault();
         const item = this.hand[idx];
         if (!item) return;
-        if (this.checkDoubleTap(`hand:${item.uid}`)) {
-          this.dragState = null;
-          this.hideGhost();
-          openHandDetail(this, idx);
-          return;
-        }
         const ch = CHIP_MAP[item.typeId];
         this.selectedHandIdx = idx;
         this.selectedBoardKey = null;
@@ -184,11 +167,12 @@ class StackgridECoop {
     });
     this.updateTrayButtons();
   }
+
   inspectHandChip(idx) {
     const item = this.hand[idx];
     if (!item) return;
     const ch = CHIP_MAP[item.typeId];
-    this.setInspector(`${ch.icon} <b>${ch.name} (★${item.star})</b> • Nhấn đúp để xem toàn bộ mốc 2/4/6/8/10.`);
+    this.setInspector(`${ch.icon} <b>${ch.name} (★${item.star})</b> • Bấm <b>🔍 Chi tiết</b> để xem đầy đủ mốc.`);
   }
 
   inspectSocket(sock) {
@@ -197,29 +181,45 @@ class StackgridECoop {
       const bps = getActiveBreakpoints(cnt);
       return `${ch.icon} <b>${ch.name} ×${cnt}</b>${bps.length ? ` <span style="color:#fde047">[Mốc ${bps.join(',')}]</span>` : ''}`;
     });
-    this.setInspector(`${sock.owner === 1 ? 'P1' : '🤝 P2'} <b>(★${sock.totalStars}/10)</b>: ${parts.join(' + ')} • Nhấn đúp xem chi tiết`);
+    this.setInspector(`${sock.owner === 1 ? 'P1' : '🤝 P2'} <b>(★${sock.totalStars}/10)</b>: ${parts.join(' + ')}`);
   }
 
   updateTrayButtons() {
+    const btnInfo = document.getElementById('btnDetail');
     const btnUp = document.getElementById('btnUpgrade');
     const btnDel = document.getElementById('btnScrap');
     const item = this.hand[this.selectedHandIdx];
     const boardSock = this.selectedBoardKey ? this.sockets.get(this.selectedBoardKey) : null;
 
     if (item) {
+      if (btnInfo) btnInfo.disabled = false;
       if (item.star >= MAX_STACK) { btnUp.disabled = true; btnUp.textContent = '⬆️ MAX ★10'; }
       else { const cost = getStarUpgradeCost(item.star); btnUp.disabled = this.sp < cost; btnUp.textContent = `⬆️ Lên ★${item.star + 1} (${cost}⚡)`; }
       btnDel.disabled = false; btnDel.textContent = `🗑️ Hủy (+${getScrapValue(item.star)}⚡)`;
-    } else if (boardSock && boardSock.owner === 1) {
-      if (boardSock.totalStars >= MAX_STACK) { btnUp.disabled = true; btnUp.textContent = '⬆️ MAX ★10'; }
-      else { const cost = getStarUpgradeCost(boardSock.totalStars); btnUp.disabled = this.sp < cost; btnUp.textContent = `⬆️ Lên ★${boardSock.totalStars + 1} (${cost}⚡)`; }
-      btnDel.disabled = false; btnDel.textContent = `🗑️ Gỡ Ô (+${getScrapValue(boardSock.totalStars)}⚡)`;
+    } else if (boardSock) {
+      if (btnInfo) btnInfo.disabled = false;
+      if (boardSock.owner === 1) {
+        if (boardSock.totalStars >= MAX_STACK) { btnUp.disabled = true; btnUp.textContent = '⬆️ MAX ★10'; }
+        else { const cost = getStarUpgradeCost(boardSock.totalStars); btnUp.disabled = this.sp < cost; btnUp.textContent = `⬆️ Lên ★${boardSock.totalStars + 1} (${cost}⚡)`; }
+        btnDel.disabled = false; btnDel.textContent = `🗑️ Gỡ Ô (+${getScrapValue(boardSock.totalStars)}⚡)`;
+      } else {
+        btnUp.disabled = true; btnUp.textContent = '⬆️ Nâng Sao';
+        btnDel.disabled = true; btnDel.textContent = '🗑️ Hủy';
+      }
     } else {
+      if (btnInfo) btnInfo.disabled = true;
       btnUp.disabled = true; btnUp.textContent = '⬆️ Nâng Sao';
       btnDel.disabled = true; btnDel.textContent = '🗑️ Hủy';
     }
   }
 
+  openSelectedDetail() {
+    if (this.selectedHandIdx >= 0 && this.hand[this.selectedHandIdx]) {
+      openHandDetail(this, this.selectedHandIdx);
+    } else if (this.selectedBoardKey && this.sockets.has(this.selectedBoardKey)) {
+      openSocketDetail(this, this.selectedBoardKey);
+    }
+  }
   placeNewSocket(c, r, owner, typeId, count = 1) {
     this.sockets.set(`${c},${r}`, {
       c, r, owner, chips: { [typeId]: count }, totalStars: count,
@@ -354,7 +354,19 @@ class StackgridECoop {
   }
 
   bindEvents() {
-    document.getElementById('btnUpgrade').onclick = () => this.upgradeSelected();
+    const btnUp = document.getElementById('btnUpgrade');
+    let btnInfo = document.getElementById('btnDetail');
+    if (!btnInfo && btnUp) {
+      btnInfo = document.createElement('button');
+      btnInfo.id = 'btnDetail';
+      btnInfo.className = 'btn-act info';
+      btnInfo.disabled = true;
+      btnInfo.textContent = '🔍 Chi tiết';
+      btnUp.parentElement.insertBefore(btnInfo, btnUp);
+    }
+    if (btnInfo) btnInfo.onclick = () => this.openSelectedDetail();
+
+    btnUp.onclick = () => this.upgradeSelected();
     document.getElementById('btnScrap').onclick = () => this.scrapSelected();
     const btnBot = document.getElementById('btnBot');
     btnBot.onclick = () => { this.botEnabled = !this.botEnabled; btnBot.classList.toggle('active', this.botEnabled); };
@@ -365,14 +377,6 @@ class StackgridECoop {
       if (!cell) return;
       const key = `${cell.c},${cell.r}`;
       const sock = this.sockets.get(key);
-
-      // Nhấn đúp vào bất kỳ ổ chip nào trên bàn (P1 hoặc P2) -> Mở bảng chi tiết
-      if (sock && this.checkDoubleTap(`board:${key}`)) {
-        this.dragState = null;
-        this.hideGhost();
-        openSocketDetail(this, key);
-        return;
-      }
 
       if (sock && sock.owner === 1) {
         if (this.selectedBoardKey && this.selectedBoardKey !== key) {
@@ -390,7 +394,8 @@ class StackgridECoop {
         this.applyHandChipToCell(this.selectedHandIdx, cell.c, cell.r);
       } else {
         this.selectedBoardKey = sock ? key : null;
-        this.updateTrayButtons();
+        this.selectedHandIdx = -1;
+        this.renderHandTray();
         if (sock) this.inspectSocket(sock);
       }
     });
@@ -421,6 +426,7 @@ class StackgridECoop {
     window.addEventListener('pointerup', endPointer);
     window.addEventListener('pointercancel', () => { this.dragState = null; this.hideGhost(); });
   }
+
   getSocketModifiers(sock) {
     let atkMult = 1 + sock.bonusAtk, spdMult = 1 + sock.bonusSpd, rangeAdd = sock.bonusRange;
     let critRate = 0.05, critDmg = 1.5, trueDmgRatio = 0, bossDmgMult = 1;

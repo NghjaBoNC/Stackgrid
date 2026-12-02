@@ -1,15 +1,10 @@
 import {
-  CHIP_DEFS, CHIP_MAP, CAT_COLORS, MAX_STACK, BREAKPOINTS,
+  CHIP_DEFS, CHIP_MAP, CAT_COLORS, MAX_STACK,
   getStarUpgradeCost, getScrapValue, getDominantType
-} from './chips.js?v=6';
+} from './chips.js?v=7';
 
-const CAT_NAMES = {
-  ATK: 'TẤN CÔNG',
-  SUP: 'HỖ TRỢ',
-  CC: 'KHỐNG CHẾ',
-  OMNI: 'TOÀN NĂNG'
-};
-
+const BP_LIST = [2, 4, 6, 8, 10];
+const CAT_NAMES = { ATK: 'TẤN CÔNG', SUP: 'HỖ TRỢ', CC: 'KHỐNG CHẾ', OMNI: 'TOÀN NĂNG' };
 const TOTAL_WEIGHT = CHIP_DEFS.reduce((s, c) => s + c.weight, 0);
 
 function renderBaseStats(ch) {
@@ -29,7 +24,7 @@ function renderBaseStats(ch) {
 }
 
 function renderBreakpoints(ch, activeCount) {
-  return BREAKPOINTS.map(m => {
+  return BP_LIST.map(m => {
     const ok = activeCount >= m;
     return `<div class="bp-row ${ok ? 'unlocked' : ''}"><b>${ok ? '✅' : '🔒'} Mốc ${m}:</b> ${ch.bp[m]}</div>`;
   }).join('');
@@ -37,6 +32,7 @@ function renderBreakpoints(ch, activeCount) {
 
 export function initDetailModal() {
   const modal = document.getElementById('detailModal');
+  if (!modal) return;
   modal.addEventListener('pointerdown', e => {
     if (e.target === modal) modal.classList.add('hidden');
   });
@@ -44,9 +40,9 @@ export function initDetailModal() {
 
 export function openHandDetail(game, idx) {
   const item = game.hand[idx];
-  if (!item) return;
-  const ch = CHIP_MAP[item.typeId];
   const modal = document.getElementById('detailModal');
+  if (!item || !modal) return;
+  const ch = CHIP_MAP[item.typeId];
 
   document.getElementById('detailHead').innerHTML = `
     <span style="color:${ch.color}">${ch.icon} ${ch.name} — ★${item.star} <small style="color:${CAT_COLORS[ch.cat]}">[${CAT_NAMES[ch.cat]}]</small></span>
@@ -61,7 +57,7 @@ export function openHandDetail(game, idx) {
     ${renderBaseStats(ch)}
     <div class="det-sec">
       <div class="det-sec-title" style="color:#fde047">
-        <span>Bảng Mốc Tiến Hóa (Nếu đặt ở ★${item.star})</span>
+        <span>Bảng Mốc Tiến Hóa (Khi đặt ở ★${item.star})</span>
       </div>
       ${renderBreakpoints(ch, item.star)}
     </div>
@@ -91,10 +87,10 @@ export function openHandDetail(game, idx) {
 
 export function openSocketDetail(game, key) {
   const sock = game.sockets.get(key);
-  if (!sock) return;
+  const modal = document.getElementById('detailModal');
+  if (!sock || !modal) return;
   const domCh = CHIP_MAP[getDominantType(sock.chips)];
   const mods = game.getSocketModifiers(sock);
-  const modal = document.getElementById('detailModal');
   const ownerLbl = sock.owner === 1 ? 'BÀN P1' : 'ĐỒNG ĐỘI P2';
 
   document.getElementById('detailHead').innerHTML = `

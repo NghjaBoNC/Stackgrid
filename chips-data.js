@@ -6,13 +6,13 @@ window.RARITIES = [
   { id: 'SPECIAL',   name: 'Đặc Biệt',    color: '#f43f5e', weight: 3,  mult: 3.2 }
 ];
 
-// GÓI 1 (5/75 THẺ): PHÁO BINH & ĐỘNG NĂNG
+// GÓI 1 (5/75 THẺ) - ĐÃ CÂN BẰNG v0.6
 window.CHIP_POOL = [
   { id: 'pulse',    name: 'Đạn Xung',   icon: '🔹', minR: 0, maxR: 4, dmg: 24, shape: 'MULTI',   fxType: 'PULSE',   color: '#38bdf8' },
-  { id: 'thermal',  name: 'Pháo Nhiệt', icon: '🔥', minR: 0, maxR: 4, dmg: 25, shape: 'DIAMOND', fxType: 'THERMAL', color: '#fb923c' },
+  { id: 'thermal',  name: 'Pháo Nhiệt', icon: '🔥', minR: 0, maxR: 4, dmg: 25, shape: 'SQUARE',  fxType: 'THERMAL', color: '#fb923c' },
   { id: 'amp',      name: 'Khuếch Đại', icon: '🔺', minR: 0, maxR: 4, dmg: 8,  shape: 'MOD',     fxType: 'AMP',     mult: 1.55, color: '#facc15' },
   { id: 'pierce',   name: 'Tia Xuyên',  icon: '⚡', minR: 1, maxR: 4, dmg: 22, shape: 'PIERCE',  fxType: 'PIERCE',  color: '#c084fc' },
-  { id: 'shrapnel', name: 'Mưa Mảnh',   icon: '☄️', minR: 1, maxR: 4, dmg: 20, shape: 'SQUARE',  fxType: 'SHRAPNEL',color: '#f43f5e' }
+  { id: 'shrapnel', name: 'Mưa Mảnh',   icon: '☄️', minR: 1, maxR: 4, dmg: 34, shape: 'DIAMOND', fxType: 'SHRAPNEL',color: '#f43f5e' }
 ];
 
 window.SYNTHESIS_BRANCHES = [
@@ -61,19 +61,23 @@ window.evalChipStack = function(stack) {
     rawDmg += (c.dmg || 0) * scale;
     if (c.mult) { mult *= c.mult; hasAmp = true; }
 
-    if (c.shape === 'DIAMOND') {
-      diamondAlpha = Math.max(diamondAlpha, cnt);
-      fxType = 'THERMAL'; fxColor = c.color;
-    } else if (c.shape === 'SQUARE') {
-      const sqMap = [-1, 0, 1, 2, 9];
+    if (c.shape === 'SQUARE') {
+      // Pháo Nhiệt: T1=3x3 (r=1), T2=5x5 (r=2), T3=5x6 (r=9), T4=5x6 (r=9)
+      const sqMap = [-1, 1, 2, 9, 9];
       squareRadius = Math.max(squareRadius, sqMap[Math.min(4, cnt)]);
+      fxType = 'THERMAL'; fxColor = c.color;
+    } else if (c.shape === 'DIAMOND') {
+      // Mưa Mảnh: T1=1 ô (+), T2=2 ô (Thoi), T3=3 ô (Thoi), T4=3 ô (Thoi - không toàn sân)
+      const diaMap = [0, 1, 2, 3, 3];
+      diamondAlpha = Math.max(diamondAlpha, diaMap[Math.min(4, cnt)]);
       if (fxType !== 'THERMAL') { fxType = 'SHRAPNEL'; fxColor = c.color; }
     } else if (c.shape === 'PIERCE') {
       pierceCount = Math.max(pierceCount, [1, 2, 4, 6, 99][Math.min(4, cnt)]);
       if (cnt >= 4) sideCols = true;
       if (fxType === 'PULSE') { fxType = 'PIERCE'; fxColor = c.color; }
     } else if (c.shape === 'MULTI') {
-      shots = Math.max(shots, [1, 1, 2, 4, 6][Math.min(4, cnt)]);
+      // Đạn Xung: T1=2, T2=4, T3=8, T4=16 phát
+      shots = Math.max(shots, [1, 2, 4, 8, 16][Math.min(4, cnt)]);
     }
   }
 
@@ -83,8 +87,8 @@ window.evalChipStack = function(stack) {
   }
 
   const shapes = [];
-  if (diamondAlpha > 0) shapes.push(diamondAlpha >= 4 ? '💠Toàn sân (4 ô)' : `💠${diamondAlpha} ô (Thoi)`);
   if (squareRadius >= 0) shapes.push(squareRadius >= 9 ? '🟦5×6 (Toàn sân)' : `🟦${squareRadius * 2 + 1}×${squareRadius * 2 + 1}`);
+  if (diamondAlpha > 0) shapes.push(`💠${diamondAlpha} ô (Thoi)`);
   if (shots > 1) shapes.push(`🔹${shots} phát`);
   if (pierceCount > 1) shapes.push(pierceCount >= 99 ? '⚡Xuyên cột' : `⚡Xuyên ${pierceCount}`);
   if (!shapes.length) shapes.push('🎯Đơn thể');

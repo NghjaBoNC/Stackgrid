@@ -31,7 +31,7 @@
     const out = [];
     for (let r = 0; r < DEPLOY_ROW; r++) {
       for (let c = 0; c < COLS; c++) {
-        if (alpha >= 4 || Math.abs(r - r0) + Math.abs(c - c0) <= alpha) out.push({ r, c });
+        if (Math.abs(r - r0) + Math.abs(c - c0) <= alpha) out.push({ r, c });
       }
     }
     return out;
@@ -238,7 +238,7 @@
         const areaBoxes = area.map(x => cellRect(x.r, x.c)).filter(Boolean);
 
         if (srcBox && dstBox) {
-          if (info.fxType === 'THERMAL') window.FXEngine.playThermalBomb(srcBox, dstBox, areaBoxes, info.diamondAlpha || 1);
+          if (info.fxType === 'THERMAL') window.FXEngine.playThermalBomb(srcBox, dstBox, areaBoxes, Math.min(4, info.squareRadius + 1));
           else if (info.fxType === 'SHRAPNEL') window.FXEngine.playShrapnelBarrage(srcBox, dstBox, areaBoxes);
           else if (info.fxType === 'PULSE') window.FXEngine.playPulseShot(srcBox, dstBox);
         }
@@ -261,11 +261,12 @@
       if (!cell.stack.length) continue;
       launched++;
       const info = window.evalChipStack(cell.stack);
+      const delay = info.shots >= 8 ? 55 : (info.shots > 1 ? 110 : 220);
 
       for (let v = 0; v < info.shots; v++) {
         fireSingleVolley(c, info);
         render();
-        await sleep(info.shots > 1 ? 125 : 230);
+        await sleep(delay);
       }
       cell.stack = [];
       render();
